@@ -1,0 +1,65 @@
+# agent-skills
+
+Agent skills for common developer tools. Each skill is a directory under `skills/` holding a `SKILL.md` in the
+[Agent Skills](https://agentskills.io) format, readable by Claude Code and other coding agents. Each one teaches
+one tool and stays generic: values specific to a repository (accounts, project ids, hosts) belong in that
+repository's own config and docs, not here.
+
+| Skill | What it covers |
+|---|---|
+| [mise](skills/mise/SKILL.md) | Exact tool pins, lockfile, tasks, environments, coding-agent setup, `[skills]`, CI |
+| [gcloud](skills/gcloud/SKILL.md) | Per-repo account and project, identity checks, CLI vs ADC, impersonation, headless limits |
+| [posthog](skills/posthog/SKILL.md) | Pinning the project, read-only access, HogQL patterns, event and property definitions |
+
+## Using the skills with mise
+
+[mise](https://mise.jdx.dev) can fetch skills from GitHub, lock them in `mise.lock` and link them where agents
+look. No agent plugin is needed. In the repository's `mise.toml`:
+
+```toml
+[settings]
+experimental = true
+
+[settings.skills]
+dir = ".claude/skills"
+auto_sync = true
+prune = true
+
+[skills.mise]
+source = "github:flipflopworks/agent-skills"
+path = "skills/mise"
+version = "1.0.0"
+
+[skills.gcloud]
+source = "github:flipflopworks/agent-skills"
+path = "skills/gcloud"
+version = "1.0.0"
+```
+
+- `mise install` fetches the skills, records their commit and digest in `mise.lock`, and links them into
+  `.claude/skills` (`mise skills sync` links on demand; `mise skills ls` lists them).
+- The links are symlinks into mise's data directory: git-ignore them by name (`.claude/skills/mise`,
+  `.claude/skills/gcloud`, `.claude/skills/.mise-skills.json`) rather than committing them.
+- Pin an exact `version`. It moves only when you change it: edit the pin, run `mise install`, commit
+  `mise.toml` and `mise.lock`. `mise skills upgrade --dry-run` shows what a pin would resolve to.
+- CI rarely needs skills: set `MISE_SKILLS_FETCH=false` there.
+
+Without mise, copy or symlink a skill directory into the agent's skills directory (for Claude Code,
+`.claude/skills/<name>/`).
+
+## Versioning
+
+Releases are tagged `vMAJOR.MINOR.PATCH`. A minor release adds or extends skills; a major release removes or
+renames one.
+
+## Contributing
+
+- One skill per tool, named after the tool. Keep `SKILL.md` short (about 150 lines) and move long material to
+  `references/`.
+- Generic content only: no personal or company names, accounts, project ids, domains or secrets. Use
+  placeholders such as `<project-id>`.
+- Check commands and flags against the tool's own `--help` before documenting them.
+
+## License
+
+[MIT](LICENSE)
