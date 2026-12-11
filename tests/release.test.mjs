@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Blocked, buildPrompt, loadConfig, parseVerdict } from "../lib/release/core.mjs";
+
+const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib", "release", "pre-push.sh");
+
+function git(cwd, ...args) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr };
+}
+
+function sandbox() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "release-checks-"));
+  const remote = path.join(dir, "remote.git");
+  const work = path.join(dir, "work");
+  git(dir, "init", "--quiet", "--bare", "-b", "main", remote);
+  git(dir, "init", "--quiet", "-b", "main", work);
+  for (const kv of ["user.name=t", "user.email=t@example.com", "commit.gpgsign=false"]) {
+    git(work, "config", ...kv.split("="));
+  }
+  git(work, "remote", "add", "origin", remote);
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "base");
+  git(work, "push", "--quiet", "origin", "main", "main:release");
+  fs.copyFileSync(HOOK, path.join(work, ".git", "hooks", "pre-push"));
+  fs.chmodSync(path.join(work, ".git", "hooks", "pre-push"), 0o755);
+  return work;
+}
+
+function stamp(work, sha, kind) {
+  const d = path.join(work, ".git", "security-checks");
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, `${sha}.${kind}`), "ok\n");
+}
+
+test("pre-push hook lets only checked fast-forwards reach main and release", () => {
+  const work = sandbox();
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "change");
+  const sha = git(work, "rev-parse", "HEAD").out;
+
+  assert.equal(git(work, "push", "--quiet", "origin", "HEAD:refs/heads/main").ok, false, "unchecked main");
+  stamp(work, sha, "push");
+  assert.equal(git(work, "push", "--quiet", "origin", "HEAD:refs/heads/main").ok, true, "checked main");
+
+  assert.equal(git(work, "push", "--quiet", "origin", "HEAD:refs/heads/release").ok, false, "push stamp only");
+  stamp(work, sha, "release");
+  assert.equal(git(work, "push", "--quiet", "origin", "HEAD:refs/heads/release").ok, true, "checked release");
+
+  assert.equal(git(work, "push", "--quiet", "origin", "HEAD:refs/heads/topic").ok, true, "other branches");
+  assert.equal(git(work, "push", "--quiet", "origin", ":refs/heads/release").ok, false, "delete release");
+
+  git(work, "checkout", "--quiet", "--orphan", "other");
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "unrelated");
+  const other = git(work, "rev-parse", "HEAD").out;
+  stamp(work, other, "push");
+  assert.equal(git(work, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/main").ok, false, "non-ff");
+});
+
+test("verdicts, config and prompt", () => {
+  const ok = parseVerdict(JSON.stringify({ structured_output: { verdict: "pass", findings: [] } }));
+  assert.equal(ok.verdict, "pass");
+  assert.throws(() => parseVerdict("not json"), Blocked);
+  assert.throws(() => parseVerdict(JSON.stringify({ result: "x" })), Blocked);
+  assert.throws(() => parseVerdict(JSON.stringify({ is_error: true, structured_output: ok })), Blocked);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "release-cfg-"));
+  assert.deepEqual(loadConfig(root), {
+    release: true,
+    deploy: "ci",
+    fromQueue: false,
+    infraPreview: null,
+    rulesTest: null,
+  });
+  fs.mkdirSync(path.join(root, ".config"));
+  fs.writeFileSync(path.join(root, ".config", "release.json"), '{"deploy":"task:deploy:api","fromQueue":true}');
+  fs.writeFileSync(path.join(root, ".config", "security-review.md"), "Payments run in functions/.");
+  const cfg = loadConfig(root);
+  assert.equal(cfg.deploy, "task:deploy:api");
+  assert.equal(cfg.fromQueue, true);
+
+  const prompt = buildPrompt({ mode: "release", base: "a1", head: "b2", context: { "Tool X": "finding" } }, root);
+  assert.match(prompt, /# Security review/);
+  assert.match(prompt, /Payments run in functions/);
+  assert.match(prompt, /a1\.\.b2/);
+  assert.match(prompt, /## Tool X\n\n```\nfinding/);
+});

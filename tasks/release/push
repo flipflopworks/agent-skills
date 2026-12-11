@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+//MISE description="Check the queue (pre-submit, secrets, Claude review) and fast-forward origin/main to it"
+import {
+  Blocked,
+  fetchOrigin,
+  gitOk,
+  main,
+  pushCheck,
+  pushRef,
+  remoteSha,
+  requireCleanQueue,
+} from "../../lib/release/core.mjs";
+
+main(() => {
+  fetchOrigin();
+  const head = requireCleanQueue();
+  const base = remoteSha("main");
+  if (!base) throw new Blocked("origin/main does not exist");
+  if (head === base) {
+    console.log("queue equals origin/main; nothing to push");
+    return;
+  }
+  if (!gitOk("merge-base", "--is-ancestor", base, head)) {
+    throw new Blocked("origin/main has commits that queue lacks; run git rebase origin/main on queue first");
+  }
+  pushCheck(head, base);
+  pushRef(head, "main");
+});

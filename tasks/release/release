@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+//MISE description="Check main in depth and fast-forward origin/release to it, which deploys"
+//USAGE flag "--from-queue" help="Run the push check first and push main and release together"
+//USAGE flag "--from-main" help="Release origin/main as it is, even where fromQueue is the default"
+import {
+  Blocked,
+  fetchOrigin,
+  gitOk,
+  hasStamp,
+  loadConfig,
+  main,
+  miseTask,
+  pushCheck,
+  pushRef,
+  releaseCheck,
+  remoteSha,
+  requireCleanAt,
+  requireCleanQueue,
+  step,
+} from "../../lib/release/core.mjs";
+
+main(() => {
+  const cfg = loadConfig();
+  if (!cfg.release) throw new Blocked("this repository has no release branch (.config/release.json: release false)");
+  const forced = process.env.usage_from_queue === "true";
+  const fromQueue = forced || (cfg.fromQueue && process.env.usage_from_main !== "true");
+  fetchOrigin();
+  const mainSha = remoteSha("main");
+  const base = remoteSha("release");
+  let head = mainSha;
+  if (fromQueue) {
+    head = requireCleanQueue();
+    if (!gitOk("merge-base", "--is-ancestor", mainSha, head)) {
+      throw new Blocked("origin/main has commits that queue lacks; run git rebase origin/main on queue first");
+    }
+    if (head !== mainSha && !hasStamp(head, "push")) pushCheck(head, mainSha);
+  } else {
+    requireCleanAt(head);
+  }
+  if (base === head) {
+    console.log("origin/release is already at this commit; nothing to release");
+    return;
+  }
+  if (base && !gitOk("merge-base", "--is-ancestor", base, head)) {
+    throw new Blocked("origin/release is not an ancestor of the release candidate; fix the branches by hand");
+  }
+  releaseCheck(cfg, head, base);
+  if (head !== mainSha) pushRef(head, "main");
+  pushRef(head, "release");
+  if (cfg.deploy === "ci") {
+    console.log("\nReleased. CI deploys origin/release now.");
+  } else if (cfg.deploy.startsWith("task:")) {
+    const task = cfg.deploy.slice(5);
+    step(`Deploy (mise run ${task})`);
+    if (!miseTask(task).ok) throw new Blocked(`${task} failed; origin/release already points at the release`);
+  } else {
+    console.log("\nReleased.");
+  }
+});

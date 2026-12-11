@@ -1,0 +1,92 @@
+---
+name: release
+description: >-
+  Move work from a local queue branch to main and from main to a release branch, each behind security checks
+  (secrets, dependency advisories, code patterns, workflows, infra preview, a Claude review), with the mise tasks
+  push, release and release-setup. Use whenever work is ready to leave the machine, to publish or release, when a
+  push to main or release is refused, or when a check blocks.
+---
+
+# Release: queue, main, release
+
+Three branches. Agents commit to a local `queue` and never push `main` or `release` by hand.
+
+| Branch | Where | Moves by | Check |
+|---|---|---|---|
+| `queue` | local only, never pushed | commits, or `wt merge queue` from a worktree branch | `pre-submit` |
+| `main` | origin | `mise run push`: fast-forward to `queue` | push check |
+| `release` | origin | `mise run release`: fast-forward to `main` | release check |
+
+A push to `release` deploys (or `mise run release` runs the deploy task, per `.config/release.json`). `release` is
+always an ancestor of `main`, and `main` of `queue`.
+
+## Tasks
+
+- `mise run release-setup`: once per clone. Creates `queue` at `origin/main` and installs the pre-push hook.
+- `mise run push`: on `queue`, with a clean tree. Runs `pre-submit`, gitleaks over the new commits and a Claude
+  review of the diff, then pushes `queue` to `main`.
+- `mise run release`: releases `origin/main`; the checkout must be at that commit. Runs the release check, then
+  pushes `release`.
+- `mise run release --from-queue`: both checks, then pushes `main` and `release` together. Repos with
+  `"fromQueue": true` do this by default; `--from-main` releases `origin/main` alone.
+
+## The checks
+
+Push check, over `origin/main..queue`: `pre-submit`, gitleaks, Claude review of the diff.
+
+Release check, over `origin/release..main`:
+
+1. gitleaks over the range (all history on the first release).
+2. osv-scanner over every lockfile; high or critical advisories block.
+3. opengrep over the changed files (all files on a full scan); findings go to the review for triage.
+4. zizmor over `.github/workflows`; high findings block.
+5. The infra preview task, when `infra/` changed.
+6. The rules test task, when a `*.rules` file changed; changed rules without a test task block.
+7. A Claude review of the range with the outputs of 1-6; `high` findings block.
+
+Every 30 days or 10 releases the review covers the whole repository instead (and on the first release).
+
+## When a check blocks
+
+- Fix the cause on `queue`, commit, and run the task again. Never skip a check, edit the hook, delete stamps or
+  push with `--no-verify`.
+- Secrets: remove them, and treat any that reached a remote as leaked (rotate first).
+- Advisories: upgrade, or override the transitive version (pnpm `overrides`). For an accepted risk with no fix,
+  add an `[[IgnoredVulns]]` entry with `id`, `ignoreUntil` and `reason` to `osv-scanner.toml`, and tell the owner.
+- A review finding you believe is wrong: tell the owner with the finding and your reasoning; do not argue it away
+  by rewording code. Add lasting context about the product to `.config/security-review.md`.
+- `origin/main has commits that queue lacks`: `git rebase origin/main` on `queue`, then run `pre-submit`.
+
+Reports and pass stamps live in `.git/security-checks/` (never committed). A stamp names the exact commit, so any
+new commit needs the check again.
+
+## Setup in a repository
+
+```toml
+[task_config]
+includes = ["git::https://github.com/<org>/agent-skills.git//tasks/release?ref=<commit>"]
+
+[tools]
+gitleaks = "<version>"
+osv-scanner = "<version>"
+opengrep = "<version>"
+zizmor = "<version>"
+```
+
+`.config/release.json`, all fields optional:
+
+```json
+{
+  "release": true,
+  "deploy": "ci",
+  "fromQueue": false,
+  "infraPreview": "infra:preview",
+  "rulesTest": "test:rules"
+}
+```
+
+- `release: false` for repos that only use `queue` and `push` (no deploy); they need only gitleaks.
+- `deploy`: `ci` (a workflow deploys pushes to `release`), `task:<name>` (run that mise task after the push) or
+  `none`.
+- Pin `ref` to a commit: the tasks run with your credentials, and mise caches a branch without updating it.
+- The deploy workflow triggers on `push: { branches: [release] }`; its cloud identity trusts `refs/heads/release`.

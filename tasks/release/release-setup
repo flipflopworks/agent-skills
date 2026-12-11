@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+//MISE description="Once per clone: create the local queue branch and install the pre-push hook that guards main"
+import fs from "node:fs";
+import path from "node:path";
+import { LIB, Blocked, fetchOrigin, git, gitOk, main, repoRoot } from "../../lib/release/core.mjs";
+
+const MARK = "release-checks pre-push hook";
+
+main(() => {
+  fetchOrigin();
+  if (!gitOk("rev-parse", "--verify", "--quiet", "refs/heads/queue")) {
+    git("branch", "--no-track", "queue", "origin/main");
+    console.log("created queue at origin/main");
+  }
+  const hooksPath = gitOk("config", "core.hooksPath") ? git("config", "core.hooksPath") : null;
+  const common = git("rev-parse", "--git-common-dir");
+  const dir = hooksPath ? path.resolve(repoRoot(), hooksPath) : path.resolve(common, "hooks");
+  const hook = path.join(dir, "pre-push");
+  if (fs.existsSync(hook) && !fs.readFileSync(hook, "utf8").includes(MARK)) {
+    throw new Blocked(`${hook} exists and is not ours; merge it by hand with ${path.join(LIB, "pre-push.sh")}`);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(LIB, "pre-push.sh"), hook);
+  fs.chmodSync(hook, 0o755);
+  console.log(`installed ${hook}`);
+  if (git("branch", "--show-current") !== "queue") console.log("switch to queue to work: git switch queue");
+});
