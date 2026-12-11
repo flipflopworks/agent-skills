@@ -25,6 +25,9 @@ are real in this code: a concrete path from untrusted input, or from an exposed 
 - Payments and money: amounts or prices taken from the client, missing idempotency on charges, webhook replay.
 - Unsafe deserialization, weak or home-made cryptography, predictable tokens, missing CSRF protection where
   cookies authenticate.
+- Weakened checks: changes to `.config/release.json`, `.config/security-review.md`, `osv-scanner.toml`,
+  `.gitleaks.toml`, the pre-push hook, the release tasks pin or the deploy workflow that turn a check off or loosen
+  it. Report each as at least medium, and high when it hides a flaw in the same range.
 - Supply chain: new dependencies (typosquats, abandoned packages, install scripts), unpinned GitHub Actions,
   workflows that run untrusted input or have broad permissions.
 
