@@ -57,10 +57,14 @@ on the subscription of whoever runs it. The [release skill](skills/release/SKILL
 
 ```toml
 [task_config]
-includes = ["git::https://github.com/<org>/agent-skills.git//tasks/release?ref=<commit>"]
+includes = [
+  "mise-tasks",
+  "git::https://github.com/<org>/agent-skills.git//tasks/release?ref=<commit>",
+]
 ```
 
-Pin a commit: the tasks run with your credentials. `lib/release/` holds the code, the review instructions and the
+`includes` replaces the default task directories, so list the repository's own (`mise-tasks`) too. Pin a commit:
+the tasks run with your credentials. `lib/release/` holds the code, the review instructions and the
 verdict schema; `mise run test` tests them. This repository uses the tasks itself (`.config/release.json`).
 
 ## Versioning

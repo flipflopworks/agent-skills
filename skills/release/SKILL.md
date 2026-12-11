@@ -65,7 +65,10 @@ new commit needs the check again.
 
 ```toml
 [task_config]
-includes = ["git::https://github.com/<org>/agent-skills.git//tasks/release?ref=<commit>"]
+includes = [
+  "mise-tasks",
+  "git::https://github.com/<org>/agent-skills.git//tasks/release?ref=<commit>",
+]
 
 [tools]
 gitleaks = "<version>"
@@ -89,5 +92,7 @@ zizmor = "<version>"
 - `release: false` for repos that only use `queue` and `push` (no deploy); they need only gitleaks.
 - `deploy`: `ci` (a workflow deploys pushes to `release`), `task:<name>` (run that mise task after the push) or
   `none`.
+- `includes` replaces mise's default task directories: keep `"mise-tasks"` (or whichever the repository uses)
+  in the list, or its file tasks disappear.
 - Pin `ref` to a commit: the tasks run with your credentials, and mise caches a branch without updating it.
 - The deploy workflow triggers on `push: { branches: [release] }`; its cloud identity trusts `refs/heads/release`.
