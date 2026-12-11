@@ -73,7 +73,7 @@ includes = [
 [tools]
 gitleaks = "<version>"
 osv-scanner = "<version>"
-opengrep = "<version>"
+"github:opengrep/opengrep" = "<version>"
 zizmor = "<version>"
 ```
 
@@ -89,6 +89,8 @@ zizmor = "<version>"
 }
 ```
 
+- Take opengrep from `github:opengrep/opengrep`: the aqua entry has no linux-x64 download to lock, so CI
+  fails `mise install --locked`.
 - `release: false` for repos that only use `queue` and `push` (no deploy); they need only gitleaks.
 - `deploy`: `ci` (a workflow deploys pushes to `release`), `task:<name>` (run that mise task after the push) or
   `none`.
