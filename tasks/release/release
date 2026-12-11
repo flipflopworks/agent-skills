@@ -21,11 +21,13 @@ import {
   requireCleanAt,
   requireCleanQueue,
   step,
+  syncHookConfig,
 } from "../../lib/release/core.mjs";
 
 main(() => {
   const cfg = loadConfig();
   if (!cfg.release) throw new Blocked("this repository has no release branch (.config/release.json: release false)");
+  syncHookConfig(cfg);
   const forced = process.env.usage_from_queue === "true";
   const fromQueue = forced || (cfg.fromQueue && process.env.usage_from_main !== "true");
   const tag = cfg.tagPrefix ? `${cfg.tagPrefix}${process.env.usage_version ?? ""}` : null;
