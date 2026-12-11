@@ -34,7 +34,7 @@ profiles() {
     echo "chrome-profile: on macOS, give the terminal Full Disk Access or set CHROME_PROFILE_DIR" >&2
     return 1
   }
-  python3 -c '
+  python3 -I -c '
 import json, sys
 info = json.load(open(sys.argv[1])).get("profile", {}).get("info_cache", {})
 for d, p in sorted(info.items()):
@@ -63,6 +63,10 @@ case "${1:-}" in
   --list) profiles; exit ;;
   --dir) dir=$(profile_dir); [[ -n "$dir" ]] || exit 1; echo "$dir"; exit ;;
 esac
+
+for url in "$@"; do
+  [[ "$url" != -* ]] || { echo "chrome-profile: refusing argument that looks like an option: $url" >&2; exit 2; }
+done
 
 dir=$(profile_dir)
 if [[ -z "$dir" ]]; then
