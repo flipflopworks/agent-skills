@@ -111,6 +111,9 @@ BROWSER="$PWD/.claude/skills/gcloud/scripts/chrome-profile" gcloud auth login "$
 - The path must be absolute. `BROWSER` also works for `gh` and other Python CLIs; tools that call `open`
   directly ignore it.
 - A profile matches only if Chrome is signed in to it as that account (`user_name` in Chrome's `Local State`).
+- macOS may refuse the terminal access to Chrome's data ("Operation not permitted"). Then grant the terminal
+  Full Disk Access, or set `CHROME_PROFILE_DIR` (for example `Profile 2`, from `chrome://version`) in a
+  git-ignored local config such as `mise.local.toml`: profile directories differ per machine.
 - `CHROME_PROFILE_DRY_RUN=1` prints the command instead of opening anything.
 
 ## Headless and cloud agent sessions

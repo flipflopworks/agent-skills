@@ -14,7 +14,9 @@ With no account or no matching profile, URLs open in the default browser.
   --list   print "directory<TAB>account<TAB>name" for every profile
   --dir    print the profile directory for the account and exit
 
-Environment: CHROME_LOCAL_STATE overrides the path of Chrome's "Local State" file.
+CHROME_PROFILE_DIR names the profile directory directly and skips the lookup (for when the terminal may not
+read Chrome's data, such as macOS privacy protection without Full Disk Access).
+CHROME_LOCAL_STATE overrides the path of Chrome's "Local State" file.
 CHROME_PROFILE_DRY_RUN=1 prints the command instead of running it.
 EOF
 }
@@ -27,7 +29,11 @@ state="${CHROME_LOCAL_STATE:-$state_default}"
 account="${CHROME_PROFILE_ACCOUNT:-${CLOUDSDK_CORE_ACCOUNT:-${GCLOUD_ACCOUNT:-}}}"
 
 profiles() {
-  [[ -r "$state" ]] || { echo "chrome-profile: cannot read $state" >&2; return 1; }
+  [[ -r "$state" ]] || {
+    echo "chrome-profile: cannot read $state" >&2
+    echo "chrome-profile: on macOS, give the terminal Full Disk Access or set CHROME_PROFILE_DIR" >&2
+    return 1
+  }
   python3 -c '
 import json, sys
 info = json.load(open(sys.argv[1])).get("profile", {}).get("info_cache", {})
@@ -37,9 +43,10 @@ for d, p in sorted(info.items()):
 }
 
 profile_dir() {
+  if [[ -n "${CHROME_PROFILE_DIR:-}" ]]; then echo "$CHROME_PROFILE_DIR"; return; fi
   [[ -n "$account" ]] || return 0
-  profiles 2>/dev/null | awk -F'\t' -v a="$(tr '[:upper:]' '[:lower:]' <<<"$account")" \
-    'tolower($2) == a { print $1; exit }'
+  profiles | awk -F'\t' -v a="$(tr '[:upper:]' '[:lower:]' <<<"$account")" \
+    'tolower($2) == a { print $1; exit }' || true
 }
 
 run() {
