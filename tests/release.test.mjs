@@ -98,7 +98,7 @@ test("verdicts, config and prompt", () => {
     assert.match(prompt, /origin\/main\.\.HEAD/);
     assert.match(prompt, /\+eval\(input\);/);
     assert.match(prompt, /add app/);
-    assert.match(prompt, /## Tool X\n\n```\nfinding/);
+    assert.match(prompt, /<data-[0-9a-f]{12} name="Tool X">\nfinding\n<\/data-[0-9a-f]{12}>/);
   } finally {
     process.chdir(prev);
   }
