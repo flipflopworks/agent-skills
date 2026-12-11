@@ -19,9 +19,14 @@ CLOUDSDK_CORE_PROJECT = "<project-id>"
 description = "Log in to gcloud and refresh ADC as the repository's account"
 run = """
 [ "${CLAUDE_CODE_REMOTE:-}" != true ] || { echo "gcloud:auth needs a browser; run it on your machine" >&2; exit 1; }
+opener="$PWD/.claude/skills/gcloud/scripts/chrome-profile"
+[ -x "$opener" ] && export BROWSER="${BROWSER:-$opener}"
 gcloud auth login "$GCLOUD_ACCOUNT" --update-adc
 """
 ```
+
+The opener sends the login to the Chrome profile signed in as `$GCLOUD_ACCOUNT` when the skill is installed in
+`.claude/skills/gcloud`; a `BROWSER` the user already set wins.
 
 ## Check (safe for agents)
 

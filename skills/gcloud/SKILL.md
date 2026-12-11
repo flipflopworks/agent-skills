@@ -95,6 +95,24 @@ gcloud is a Python program. Version 595 accepts Python 3.10 to 3.15 (`gcloud top
 to it, or point `CLOUDSDK_PYTHON` at one. A failure at startup or install that mentions Python versions means
 the Python on PATH is outside the supported range.
 
+## Open the login in the right Chrome profile
+
+`gcloud auth login` opens the URL in whichever Chrome window was used last, often a profile signed in as
+another account. gcloud opens URLs through Python's `webbrowser`, which honors `BROWSER` (a single executable,
+no arguments). [scripts/chrome-profile](scripts/chrome-profile) finds the Chrome profile signed in as
+`CLOUDSDK_CORE_ACCOUNT` (or `GCLOUD_ACCOUNT`, or `CHROME_PROFILE_ACCOUNT`) and opens the URL there, bringing
+that profile's window to the front; with no match it falls back to the default browser.
+
+```sh
+scripts/chrome-profile --list          # profile directory, signed-in account, name
+BROWSER="$PWD/.claude/skills/gcloud/scripts/chrome-profile" gcloud auth login "$CLOUDSDK_CORE_ACCOUNT" --update-adc
+```
+
+- The path must be absolute. `BROWSER` also works for `gh` and other Python CLIs; tools that call `open`
+  directly ignore it.
+- A profile matches only if Chrome is signed in to it as that account (`user_name` in Chrome's `Local State`).
+- `CHROME_PROFILE_DRY_RUN=1` prints the command instead of opening anything.
+
 ## Headless and cloud agent sessions
 
 - `gcloud auth login` and `application-default login` open a browser. In a cloud agent session or over SSH

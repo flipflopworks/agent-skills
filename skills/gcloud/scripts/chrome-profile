@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: chrome-profile [--list | --dir] [URL...]
+
+Opens URLs in the Chrome profile signed in as an account, bringing that profile's window to the front.
+Set BROWSER to this script so CLIs that honor it (gcloud, gh, Python webbrowser) open the right profile.
+
+Account, first set wins: CHROME_PROFILE_ACCOUNT, CLOUDSDK_CORE_ACCOUNT, GCLOUD_ACCOUNT.
+With no account or no matching profile, URLs open in the default browser.
+
+  --list   print "directory<TAB>account<TAB>name" for every profile
+  --dir    print the profile directory for the account and exit
+
+Environment: CHROME_LOCAL_STATE overrides the path of Chrome's "Local State" file.
+CHROME_PROFILE_DRY_RUN=1 prints the command instead of running it.
+EOF
+}
+
+case "$(uname -s)" in
+  Darwin) state_default="$HOME/Library/Application Support/Google/Chrome/Local State" ;;
+  *) state_default="${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/Local State" ;;
+esac
+state="${CHROME_LOCAL_STATE:-$state_default}"
+account="${CHROME_PROFILE_ACCOUNT:-${CLOUDSDK_CORE_ACCOUNT:-${GCLOUD_ACCOUNT:-}}}"
+
+profiles() {
+  [[ -r "$state" ]] || { echo "chrome-profile: cannot read $state" >&2; return 1; }
+  python3 -c '
+import json, sys
+info = json.load(open(sys.argv[1])).get("profile", {}).get("info_cache", {})
+for d, p in sorted(info.items()):
+    print(d, p.get("user_name", ""), p.get("name", ""), sep="\t")
+' "$state"
+}
+
+profile_dir() {
+  [[ -n "$account" ]] || return 0
+  profiles 2>/dev/null | awk -F'\t' -v a="$(tr '[:upper:]' '[:lower:]' <<<"$account")" \
+    'tolower($2) == a { print $1; exit }'
+}
+
+run() {
+  if [[ "${CHROME_PROFILE_DRY_RUN:-}" == 1 ]]; then
+    printf '%q ' "$@"
+    echo
+  else
+    "$@"
+  fi
+}
+
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  --list) profiles; exit ;;
+  --dir) dir=$(profile_dir); [[ -n "$dir" ]] || exit 1; echo "$dir"; exit ;;
+esac
+
+dir=$(profile_dir)
+if [[ -z "$dir" ]]; then
+  [[ -z "$account" ]] || echo "chrome-profile: no Chrome profile signed in as $account; using default browser" >&2
+  if [[ "$(uname -s)" == Darwin ]]; then run open "$@"; else run xdg-open "$@"; fi
+  exit
+fi
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  run open -na "Google Chrome" --args --profile-directory="$dir" "$@"
+else
+  run google-chrome --profile-directory="$dir" "$@"
+fi
