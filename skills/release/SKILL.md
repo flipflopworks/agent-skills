@@ -30,6 +30,8 @@ always an ancestor of `main`, and `main` of `queue`.
 - `mise run release --from-queue`: both checks, then pushes `main` and `release` together. Repos with
   `"fromQueue": true` do this by default; `--from-main` releases `origin/main` alone.
 - `mise run release --dry-run`: every check, then stop; nothing is pushed or deployed.
+- Repos that release by tag (`"tagPrefix": "v"`): `mise run release <version>` checks the range since the last
+  such tag, then creates and pushes `<prefix><version>`; there is no `release` branch, and release tags never move.
 
 ## The checks
 
@@ -84,6 +86,7 @@ zizmor = "<version>"
   "release": true,
   "deploy": "ci",
   "fromQueue": false,
+  "tagPrefix": null,
   "infraPreview": "infra:preview",
   "rulesTest": "test:rules"
 }

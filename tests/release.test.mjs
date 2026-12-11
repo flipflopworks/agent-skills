@@ -58,6 +58,19 @@ test("pre-push hook lets only checked fast-forwards reach main and release", () 
   const other = git(work, "rev-parse", "HEAD").out;
   stamp(work, other, "push");
   assert.equal(git(work, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/main").ok, false, "non-ff");
+  git(work, "checkout", "--quiet", "main");
+  git(work, "config", "release-checks.tagPrefix", "v");
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "version");
+  const ver = git(work, "rev-parse", "HEAD").out;
+  git(work, "tag", "-a", "v1.0.0", "-m", "v1.0.0");
+  git(work, "tag", "other-1");
+  assert.equal(git(work, "push", "--quiet", "origin", "refs/tags/v1.0.0").ok, false, "unchecked tag");
+  assert.equal(git(work, "push", "--quiet", "origin", "refs/tags/other-1").ok, true, "unguarded tag");
+  stamp(work, ver, "release");
+  assert.equal(git(work, "push", "--quiet", "origin", "refs/tags/v1.0.0").ok, true, "checked tag");
+  git(work, "tag", "-f", "-a", "v1.0.0", sha, "-m", "moved");
+  stamp(work, sha, "release");
+  assert.equal(git(work, "push", "--quiet", "--force", "origin", "refs/tags/v1.0.0").ok, false, "moved tag");
 });
 
 test("verdicts, config and prompt", () => {
@@ -72,6 +85,7 @@ test("verdicts, config and prompt", () => {
     release: true,
     deploy: "ci",
     fromQueue: false,
+    tagPrefix: null,
     infraPreview: null,
     rulesTest: null,
   });

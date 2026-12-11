@@ -3,16 +3,19 @@
 //USAGE flag "--from-queue" help="Run the push check first and push main and release together"
 //USAGE flag "--from-main" help="Release origin/main as it is, even where fromQueue is the default"
 //USAGE flag "--dry-run" help="Run every check, then stop: push and deploy nothing"
+//USAGE arg "[version]" help="Repos with tagPrefix: the version to tag, such as 1.2.0"
 import {
   Blocked,
   fetchOrigin,
   gitOk,
   hasStamp,
+  lastTag,
   loadConfig,
   main,
   miseTask,
   pushCheck,
   pushRef,
+  pushTag,
   releaseCheck,
   remoteSha,
   requireCleanAt,
@@ -25,9 +28,11 @@ main(() => {
   if (!cfg.release) throw new Blocked("this repository has no release branch (.config/release.json: release false)");
   const forced = process.env.usage_from_queue === "true";
   const fromQueue = forced || (cfg.fromQueue && process.env.usage_from_main !== "true");
+  const tag = cfg.tagPrefix ? `${cfg.tagPrefix}${process.env.usage_version ?? ""}` : null;
+  if (cfg.tagPrefix && !process.env.usage_version) throw new Blocked("name the version: mise run release <version>");
   fetchOrigin();
+  if (tag && gitOk("rev-parse", "--verify", "--quiet", `refs/tags/${tag}`)) throw new Blocked(`${tag} already exists`);
   const mainSha = remoteSha("main");
-  const base = remoteSha("release");
   let head = mainSha;
   if (fromQueue) {
     head = requireCleanQueue();
@@ -38,6 +43,7 @@ main(() => {
   } else {
     requireCleanAt(head);
   }
+  const base = cfg.tagPrefix ? lastTag(cfg.tagPrefix, head) : remoteSha("release");
   if (base === head) {
     console.log("origin/release is already at this commit; nothing to release");
     return;
@@ -51,7 +57,8 @@ main(() => {
     return;
   }
   if (head !== mainSha) pushRef(head, "main");
-  pushRef(head, "release");
+  if (tag) pushTag(head, tag);
+  else pushRef(head, "release");
   if (cfg.deploy === "ci") {
     console.log("\nReleased. CI deploys origin/release now.");
   } else if (cfg.deploy.startsWith("task:")) {
