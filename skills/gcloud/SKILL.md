@@ -104,12 +104,14 @@ no arguments). [scripts/chrome-profile](scripts/chrome-profile) finds the Chrome
 that profile's window to the front; with no match it falls back to the default browser.
 
 ```sh
-scripts/chrome-profile --list          # profile directory, signed-in account, name
-BROWSER="$PWD/.claude/skills/gcloud/scripts/chrome-profile" gcloud auth login "$CLOUDSDK_CORE_ACCOUNT" --update-adc
+bash scripts/chrome-profile --list     # profile directory, signed-in account, name
+BROWSER="$(mktemp -d)/chrome-profile" && install -m 755 scripts/chrome-profile "$BROWSER" && export BROWSER
+gcloud auth login "$CLOUDSDK_CORE_ACCOUNT" --update-adc
 ```
 
-- The path must be absolute. `BROWSER` also works for `gh` and other Python CLIs; tools that call `open`
-  directly ignore it.
+- `BROWSER` must be an absolute path to an executable. mise installs skills read-only and without the
+  executable bit, so copy the script out with `install -m 755` as above, rather than pointing at it.
+- `BROWSER` also works for `gh` and other Python CLIs; tools that call `open` directly ignore it.
 - A profile matches only if Chrome is signed in to it as that account (`user_name` in Chrome's `Local State`).
 - macOS may refuse the terminal access to Chrome's data ("Operation not permitted"). Then grant the terminal
   Full Disk Access, or set `CHROME_PROFILE_DIR` (for example `Profile 2`, from `chrome://version`) in a

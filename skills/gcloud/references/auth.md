@@ -19,8 +19,10 @@ CLOUDSDK_CORE_PROJECT = "<project-id>"
 description = "Log in to gcloud and refresh ADC as the repository's account"
 run = """
 [ "${CLAUDE_CODE_REMOTE:-}" != true ] || { echo "gcloud:auth needs a browser; run it on your machine" >&2; exit 1; }
-opener="$PWD/.claude/skills/gcloud/scripts/chrome-profile"
-[ -x "$opener" ] && export BROWSER="${BROWSER:-$opener}"
+opener="${MISE_PROJECT_ROOT:-$PWD}/.claude/skills/gcloud/scripts/chrome-profile"
+if [ -f "$opener" ] && [ -z "${BROWSER:-}" ]; then
+  BROWSER="$(mktemp -d)/chrome-profile" && install -m 755 "$opener" "$BROWSER" && export BROWSER
+fi
 gcloud auth login "$GCLOUD_ACCOUNT" --update-adc
 """
 ```
