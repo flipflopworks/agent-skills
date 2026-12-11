@@ -82,9 +82,24 @@ test("verdicts, config and prompt", () => {
   assert.equal(cfg.deploy, "task:deploy:api");
   assert.equal(cfg.fromQueue, true);
 
-  const prompt = buildPrompt({ mode: "release", base: "a1", head: "b2", context: { "Tool X": "finding" } }, root);
-  assert.match(prompt, /# Security review/);
-  assert.match(prompt, /Payments run in functions/);
-  assert.match(prompt, /a1\.\.b2/);
-  assert.match(prompt, /## Tool X\n\n```\nfinding/);
+  const work = sandbox();
+  fs.writeFileSync(path.join(work, "app.js"), "eval(input);\n");
+  git(work, "add", "app.js");
+  git(work, "commit", "--quiet", "-m", "add app");
+  const prev = process.cwd();
+  process.chdir(work);
+  try {
+    const prompt = buildPrompt(
+      { mode: "release", base: "origin/main", head: "HEAD", context: { "Tool X": "finding" } },
+      root,
+    );
+    assert.match(prompt, /# Security review/);
+    assert.match(prompt, /Payments run in functions/);
+    assert.match(prompt, /origin\/main\.\.HEAD/);
+    assert.match(prompt, /\+eval\(input\);/);
+    assert.match(prompt, /add app/);
+    assert.match(prompt, /## Tool X\n\n```\nfinding/);
+  } finally {
+    process.chdir(prev);
+  }
 });
