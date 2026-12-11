@@ -29,6 +29,7 @@ always an ancestor of `main`, and `main` of `queue`.
   pushes `release`.
 - `mise run release --from-queue`: both checks, then pushes `main` and `release` together. Repos with
   `"fromQueue": true` do this by default; `--from-main` releases `origin/main` alone.
+- `mise run release --dry-run`: every check, then stop; nothing is pushed or deployed.
 
 ## The checks
 

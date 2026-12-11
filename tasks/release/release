@@ -2,6 +2,7 @@
 //MISE description="Check main in depth and fast-forward origin/release to it, which deploys"
 //USAGE flag "--from-queue" help="Run the push check first and push main and release together"
 //USAGE flag "--from-main" help="Release origin/main as it is, even where fromQueue is the default"
+//USAGE flag "--dry-run" help="Run every check, then stop: push and deploy nothing"
 import {
   Blocked,
   fetchOrigin,
@@ -45,6 +46,10 @@ main(() => {
     throw new Blocked("origin/release is not an ancestor of the release candidate; fix the branches by hand");
   }
   releaseCheck(cfg, head, base);
+  if (process.env.usage_dry_run === "true") {
+    console.log(`\nDry run: ${head.slice(0, 7)} passed every check; nothing was pushed or deployed.`);
+    return;
+  }
   if (head !== mainSha) pushRef(head, "main");
   pushRef(head, "release");
   if (cfg.deploy === "ci") {
