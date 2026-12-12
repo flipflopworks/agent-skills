@@ -91,7 +91,9 @@ zizmor = "<version>"
   "tagPrefix": null,
   "infraPreview": "infra:preview",
   "rulesTest": "test:rules",
-  "releaseTasks": ["test:e2e"]
+  "releaseTasks": ["test:e2e"],
+  "actionsBudget": { "deploy.yml": 5, "ci.yml": 2, "monthly": 60 },
+  "localBudget": { "pre-submit": 3, "test:e2e": 10 }
 }
 ```
 
@@ -105,6 +107,12 @@ zizmor = "<version>"
 - Pin `ref` to a commit: the tasks run with your credentials, and mise caches a branch without updating it.
 - `releaseTasks`: slow local test tasks the release check runs and blocks on (e2e suites). Tests run on the laptop,
   not on GitHub: `pre-submit` at every push, `releaseTasks` at every release.
+- `actionsBudget`: billed GitHub Actions minutes, per workflow file (its last run) and `monthly` (this repository,
+  this month; Windows minutes count 2, macOS 10 on private repositories). `push` and `release` print the usage and a
+  warning when over; they never block. Run minutes are cached in `.git/security-checks/actions-minutes.json`.
+- `localBudget`: minutes per mise task the checks run (`pre-submit`, release tasks...). Every run is logged to
+  `.git/security-checks/task-times.jsonl`, and a task over its budget prints a warning.
+- Give every workflow job a `timeout-minutes` of about twice its budget, so a hung job is killed early.
 - GitHub only deploys. The deploy workflow triggers on `push: { branches: [release] }`, builds from scratch with no
   caches, deploys, and smoke-tests the live site; it runs no test suite. Its cloud identity trusts
   `refs/heads/release`. Nothing runs on pushes to `main`; pull requests (Dependabot) get one Linux job of lint and

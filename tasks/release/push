@@ -4,6 +4,7 @@ import {
   Blocked,
   fetchOrigin,
   gitOk,
+  loadConfig,
   main,
   pushCheck,
   pushRef,
@@ -11,6 +12,7 @@ import {
   catchUpQueue,
   requireCleanQueue,
 } from "../../lib/release/core.mjs";
+import { checkActionsBudget } from "../../lib/release/budget.mjs";
 
 main(() => {
   fetchOrigin();
@@ -27,4 +29,5 @@ main(() => {
   }
   pushCheck(head, base);
   pushRef(head, "main");
+  checkActionsBudget(loadConfig());
 });

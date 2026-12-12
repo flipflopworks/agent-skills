@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Blocked, buildPrompt, loadConfig, parseVerdict } from "../lib/release/core.mjs";
+import { budgetWarnings } from "../lib/release/budget.mjs";
+import { Blocked, buildPrompt, loadConfig, parseVerdict, recordTaskTime } from "../lib/release/core.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib", "release", "pre-push.sh");
 
@@ -89,6 +90,8 @@ test("verdicts, config and prompt", () => {
     infraPreview: null,
     rulesTest: null,
     releaseTasks: [],
+    actionsBudget: null,
+    localBudget: {},
   });
   fs.mkdirSync(path.join(root, ".config"));
   fs.writeFileSync(path.join(root, ".config", "release.json"), '{"deploy":"task:deploy:api","fromQueue":true}');
@@ -119,5 +122,33 @@ test("verdicts, config and prompt", () => {
     assert.match(prompt, /<data-[0-9a-f]{12} name="Tool X">\nfinding\n<\/data-[0-9a-f]{12}>/);
   } finally {
     process.chdir(prev);
+  }
+});
+
+test("budgets warn on slow workflows, a high month and slow local tasks", () => {
+  const runs = [
+    { workflow: "deploy.yml", created: "2026-12-12T10:00:00Z", minutes: 7 },
+    { workflow: "ci.yml", created: "2026-12-12T09:00:00Z", minutes: 2 },
+    { workflow: "deploy.yml", created: "2026-12-11T10:00:00Z", minutes: 3 },
+  ];
+  assert.deepEqual(budgetWarnings({ "deploy.yml": 5, "ci.yml": 2, monthly: 20 }, runs), [
+    "deploy.yml took 7 billed minutes on its last run, over its budget of 5",
+  ]);
+  assert.equal(budgetWarnings({ monthly: 10 }, runs).length, 1);
+  assert.deepEqual(budgetWarnings({ "deploy.yml": 10 }, runs), []);
+
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "release-times-"));
+  spawnSync("git", ["init", "-q", repo]);
+  const cwd = process.cwd();
+  process.chdir(repo);
+  try {
+    const cfg = { localBudget: { "pre-submit": 1 } };
+    assert.equal(recordTaskTime("pre-submit", 30, true, cfg), true);
+    assert.equal(recordTaskTime("pre-submit", 90, true, cfg), false);
+    assert.equal(recordTaskTime("lint", 900, true, cfg), true);
+    const log = fs.readFileSync(path.join(repo, ".git", "security-checks", "task-times.jsonl"), "utf8");
+    assert.equal(log.trim().split("\n").length, 3);
+  } finally {
+    process.chdir(cwd);
   }
 });

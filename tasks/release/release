@@ -24,6 +24,7 @@ import {
   step,
   syncHookConfig,
 } from "../../lib/release/core.mjs";
+import { checkActionsBudget } from "../../lib/release/budget.mjs";
 
 main(() => {
   const cfg = loadConfig();
@@ -71,4 +72,5 @@ main(() => {
   } else {
     console.log("\nReleased.");
   }
+  checkActionsBudget(cfg);
 });
