@@ -42,7 +42,9 @@ release check.
 cloud session or a phone. `mise run release` (or `gh workflow run release.yml -f sha=<sha>`) starts the repository's
 `release.yml` for the tip of `origin/main`; it calls agent-skills' reusable `release-gate.yml` (`mise run gate`: the
 release check below, from scratch, with the Claude review on the `CLAUDE_CODE_OAUTH_TOKEN` secret from
-`claude setup-token`), then deploys, smoke-tests and moves `release`. The pre-push hook refuses laptop pushes to
+`claude setup-token`; the tests and scanners run in one job without the token, the review in a second job that
+runs no repository code), then deploys, smoke-tests and moves `release`. The first release of each month reviews
+the whole repository (tag `gate-full-YYYY-MM`). The pre-push hook refuses laptop pushes to
 `release`. `mise run gate` on a laptop is the dry run. No infra preview in CI: infra changes reach production only
 through the owner's `mise run infra:up`.
 

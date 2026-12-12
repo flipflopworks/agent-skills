@@ -1,14 +1,20 @@
 name: release-gate
 
 # Reusable: the release gate of a repository that releases from GitHub (.config/release.json "gate": "ci").
-# Runs mise run gate on one commit of main: pre-submit, release tasks, rules test, gitleaks, osv-scanner,
-# opengrep, zizmor and the Claude review (on the owner's subscription token). No caches: what it passes is
-# what deploys. The caller deploys in a later job that needs this one.
+# Two jobs on separate machines. `checks` runs the repository's code (pre-submit, release tasks, rules test) and the
+# scanners (gitleaks, osv-scanner, opengrep, zizmor) without any secret. `review` installs nothing from the
+# repository, runs no repository code, and only it gets the owner's subscription token for the Claude review.
+# No caches: what passes is what deploys. The caller deploys in a later job that needs this one, and tags
+# gate-full-YYYY-MM when `full` is true (the first release of each month reviews the whole repository).
 on:
   workflow_call:
     inputs:
       sha:
         description: The commit on main to check
+        required: true
+        type: string
+      agent-skills-ref:
+        description: The agent-skills commit this workflow is pinned to (same as in uses:)
         required: true
         type: string
       mise-version:
@@ -21,6 +27,10 @@ on:
         required: false
         type: string
         default: 2.1.346
+      node-version:
+        required: false
+        type: string
+        default: 26.15.0
       timeout-minutes:
         required: false
         type: number
@@ -28,6 +38,10 @@ on:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
+    outputs:
+      full:
+        description: Whether this gate reviewed the whole repository
+        value: ${{ jobs.review.outputs.full }}
 
 permissions:
   contents: read
@@ -36,7 +50,7 @@ env:
   MISE_SKILLS_FETCH: "false"
 
 jobs:
-  gate:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
@@ -52,8 +66,52 @@ jobs:
           cache: false
       - name: Install
         run: mise run setup
-      - name: Release gate
+      - name: Tests and scanners
+        run: mise run gate --checks-only --context "$RUNNER_TEMP/gate-context.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-context
+          path: ${{ runner.temp }}/gate-context.json
+          retention-days: 1
+
+  review:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      full: ${{ steps.review.outputs.full }}
+    steps:
+      # The repository is data here: checked out into repo/, its mise.toml never loaded, none of its code run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: flipflopworks/agent-skills
+          ref: ${{ inputs.agent-skills-ref }}
+          path: agent-skills
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: ${{ inputs.mise-version }}
+          sha256: ${{ inputs.mise-sha256 }}
+          install: false
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gate-context
+          path: ${{ runner.temp }}
+      - id: review
+        name: Claude security review
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_VERSION: ${{ inputs.claude-version }}
-        run: mise x "claude@${CLAUDE_VERSION}" -- mise run gate
+          NODE_VERSION: ${{ inputs.node-version }}
+          usage_review_only: "true"
+          usage_context: ${{ runner.temp }}/gate-context.json
+        run: |
+          mise x "claude@${CLAUDE_VERSION}" "node@${NODE_VERSION}" -- \
+            sh -c 'cd repo && node ../agent-skills/tasks/release/gate'
