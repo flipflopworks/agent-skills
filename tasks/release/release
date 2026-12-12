@@ -16,6 +16,7 @@ import {
   pushCheck,
   pushRef,
   pushTag,
+  recordRelease,
   releaseCheck,
   remoteSha,
   requireCleanAt,
@@ -55,7 +56,7 @@ main(() => {
   if (base && !gitOk("merge-base", "--is-ancestor", base, head)) {
     throw new Blocked("origin/release is not an ancestor of the release candidate; fix the branches by hand");
   }
-  releaseCheck(cfg, head, base);
+  const checks = releaseCheck(cfg, head, base);
   if (process.env.usage_dry_run === "true") {
     console.log(`\nDry run: ${head.slice(0, 7)} passed every check; nothing was pushed or deployed.`);
     return;
@@ -63,6 +64,7 @@ main(() => {
   if (head !== mainSha) pushRef(head, "main");
   if (tag) pushTag(head, tag);
   else pushRef(head, "release");
+  recordRelease(checks.full, head);
   if (cfg.deploy === "ci") {
     console.log("\nReleased. CI deploys origin/release now.");
   } else if (cfg.deploy.startsWith("task:")) {
