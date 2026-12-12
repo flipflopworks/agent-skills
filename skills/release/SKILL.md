@@ -39,7 +39,8 @@ Push check, over `origin/main..queue`: `pre-submit` and gitleaks. The Claude rev
 release check.
 
 **Laptop or Claude cloud session**: both run the same tasks. The cloud SessionStart hook runs `mise run
-release-setup`, so the pre-push hook guards `main` and `release` there too. A release check is the expensive step
+release-setup`, so the pre-push hook guards `main` and `release` there too; there the session's own branch plays
+the role of `queue`. A release check is the expensive step
 (tests, scanners, Claude review on your own plan), so batch changes and release once. CI only deploys: its deploy
 workflow runs `mise run scan` (gitleaks over the pushed range, osv-scanner, zizmor; about a minute, no repository
 code) before building, so the cheap scanners do not rest on the session's word alone. `mise run gate` is a dry run
