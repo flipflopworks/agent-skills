@@ -8,14 +8,16 @@ import {
   pushCheck,
   pushRef,
   remoteSha,
+  catchUpQueue,
   requireCleanQueue,
 } from "../../lib/release/core.mjs";
 
 main(() => {
   fetchOrigin();
-  const head = requireCleanQueue();
+  let head = requireCleanQueue();
   const base = remoteSha("main");
   if (!base) throw new Blocked("origin/main does not exist");
+  head = catchUpQueue(head, base);
   if (head === base) {
     console.log("queue equals origin/main; nothing to push");
     return;

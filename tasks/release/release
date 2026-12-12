@@ -19,6 +19,7 @@ import {
   releaseCheck,
   remoteSha,
   requireCleanAt,
+  catchUpQueue,
   requireCleanQueue,
   step,
   syncHookConfig,
@@ -37,7 +38,7 @@ main(() => {
   const mainSha = remoteSha("main");
   let head = mainSha;
   if (fromQueue) {
-    head = requireCleanQueue();
+    head = catchUpQueue(requireCleanQueue(), mainSha);
     if (!gitOk("merge-base", "--is-ancestor", mainSha, head)) {
       throw new Blocked("origin/main has commits that queue lacks; run git rebase origin/main on queue first");
     }
