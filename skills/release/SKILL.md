@@ -38,19 +38,17 @@ always an ancestor of `main`, and `main` of `queue`.
 Push check, over `origin/main..queue`: `pre-submit` and gitleaks. The Claude review runs once per release, in the
 release check.
 
-**Gate repos** (`"gate": "ci"`): the release check runs on GitHub, so a release works the same from the laptop, a Claude
-cloud session or a phone. `mise run release` (or `gh workflow run release.yml -f sha=<sha>`) starts the repository's
-`release.yml` for the tip of `origin/main`; it calls agent-skills' reusable `release-gate.yml` (`mise run gate`: the
-release check below, from scratch, with the Claude review on the `CLAUDE_CODE_OAUTH_TOKEN` secret from
-`claude setup-token`; the tests and scanners run in one job without the token, the review in a second job that
-runs no repository code), then deploys, smoke-tests and moves `release`. The first release of each month reviews
-the whole repository (tag `gate-full-YYYY-MM`). The pre-push hook refuses laptop pushes to
-`release`. `mise run gate` on a laptop is the dry run. No infra preview in CI: infra changes reach production only
-through the owner's `mise run infra:up`.
+**Laptop or Claude cloud session**: both run the same tasks. The cloud SessionStart hook runs `mise run
+release-setup`, so the pre-push hook guards `main` and `release` there too. A release check is the expensive step
+(tests, scanners, Claude review on your own plan), so batch changes and release once. CI only deploys: its deploy
+workflow runs `mise run scan` (gitleaks over the pushed range, osv-scanner, zizmor; about a minute, no repository
+code) before building, so the cheap scanners do not rest on the session's word alone. `mise run gate` is a dry run
+of the release check on HEAD.
 
 Release check, over `origin/release..main`:
 
-0. `pre-submit`, when the commit never passed a local push check (a pull request merged on GitHub).
+0. `pre-submit`, when the commit never passed a push check on this machine (merged on GitHub, or pushed from
+   another machine).
 1. gitleaks over the range (all history on the first release).
 2. osv-scanner over every lockfile; high or critical advisories block.
 3. opengrep over the changed files (all files on a full scan); findings go to the review for triage.
@@ -60,7 +58,8 @@ Release check, over `origin/release..main`:
 7. Each task in `releaseTasks` (slow local suites such as e2e); a failure blocks.
 8. A Claude review of the range with the outputs of 1-7; `high` findings block.
 
-Every 30 days or 10 releases the review covers the whole repository instead (and on the first release).
+When no whole-repository review happened in 30 days (branch `release-full-review` marks the last one, shared by all
+machines), the review covers the whole repository instead, as on the first release.
 
 ## When a check blocks
 
@@ -104,8 +103,7 @@ zizmor = "<version>"
   "rulesTest": "test:rules",
   "releaseTasks": ["test:e2e"],
   "actionsBudget": { "deploy.yml": 5, "ci.yml": 2, "monthly": 60 },
-  "localBudget": { "pre-submit": 3, "test:e2e": 10 },
-  "gate": "local"
+  "localBudget": { "pre-submit": 3, "test:e2e": 10 }
 }
 ```
 

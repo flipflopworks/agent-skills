@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-//MISE description="The release gate: full tests, scanners and the Claude review of what is new since the last release"
-//USAGE flag "--checks-only" help="CI, first job: run everything but the review and write the results to --context"
-//USAGE flag "--review-only" help="CI, second job: run only the Claude review over the results in --context"
-//USAGE flag "--context <file>" help="Where the checks write their results for the review" default="gate-context.json"
-import fs from "node:fs";
+//MISE description="Dry run of the release check on HEAD: tests, scanners and the Claude review; releases nothing"
 import {
   Blocked,
   fetchOrigin,
@@ -12,58 +8,24 @@ import {
   lastTag,
   loadConfig,
   main,
-  monthTag,
   releaseChecks,
   releaseReview,
   remoteSha,
 } from "../../lib/release/core.mjs";
 
-function target(cfg) {
-  if (git("status", "--porcelain")) throw new Blocked("the working tree has uncommitted changes");
-  const head = git("rev-parse", "HEAD");
-  const mainSha = remoteSha("main");
-  if (!mainSha || !gitOk("merge-base", "--is-ancestor", head, mainSha)) {
-    throw new Blocked(`${head.slice(0, 7)} is not on origin/main; only commits on main are released`);
-  }
-  const base = cfg.tagPrefix ? lastTag(cfg.tagPrefix, head) : remoteSha("release");
-  if (base && !gitOk("merge-base", "--is-ancestor", base, head)) {
-    throw new Blocked("origin/release is not an ancestor of this commit; fix the branches by hand");
-  }
-  return { head, base };
-}
-
 main(() => {
   const cfg = loadConfig();
-  const ci = process.env.GITHUB_ACTIONS === "true";
-  const file = process.env.usage_context || "gate-context.json";
-  if (process.env.usage_review_only === "true") {
-    const { head, base } = target(cfg);
-    const ran = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (ran.head !== head) throw new Blocked("the checks ran on another commit");
-    const full = !base || !gitOk("rev-parse", "--verify", "--quiet", `refs/tags/${monthTag()}`);
-    const context = Object.fromEntries(Object.entries(ran.context ?? {}).map(([k, v]) => [k, String(v)]));
-    const changed = base ? git("diff", "--name-only", `${base}..${head}`).split("\n") : ["infra/"];
-    context["Infra changes"] = changed.some((f) => f.startsWith("infra/"))
-      ? "infra/ changed: no preview ran here; review IAM, public access and secrets in the infra diff closely"
-      : "none";
-    const checks = { head, base, full, mode: full ? "full" : "release", context };
-    releaseReview(checks);
-    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${checks.full}\n`);
-    console.log(`\nGate passed for ${checks.head.slice(0, 7)}.`);
-    return;
-  }
-  if (!ci) fetchOrigin();
-  const { head, base } = target(cfg);
+  fetchOrigin();
+  if (git("status", "--porcelain")) throw new Blocked("the working tree has uncommitted changes");
+  const head = git("rev-parse", "HEAD");
+  const base = cfg.tagPrefix ? lastTag(cfg.tagPrefix, head) : remoteSha("release");
   if (base === head) {
     console.log("origin/release is already at this commit; nothing to check");
     return;
   }
-  const checks = releaseChecks(cfg, head, base, { ci });
-  if (process.env.usage_checks_only === "true") {
-    fs.writeFileSync(file, `${JSON.stringify(checks, null, 2)}\n`);
-    console.log(`\nChecks passed for ${head.slice(0, 7)}; results in ${file} for the review.`);
-    return;
+  if (base && !gitOk("merge-base", "--is-ancestor", base, head)) {
+    throw new Blocked("the release base is not an ancestor of HEAD");
   }
-  releaseReview(checks);
+  releaseReview(releaseChecks(cfg, head, base));
   console.log(`\nGate passed for ${head.slice(0, 7)} (dry run: nothing was released).`);
 });

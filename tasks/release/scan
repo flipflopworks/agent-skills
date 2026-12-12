@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+//MISE description="Cheap scanners for the deploy workflow: gitleaks over the pushed range, osv-scanner, zizmor"
+//USAGE arg "[base]" help="release before this push (github.event.before); empty scans all history"
+import { checkDependencies, checkSecrets, checkWorkflows, git, gitOk, main } from "../../lib/release/core.mjs";
+
+main(() => {
+  const head = git("rev-parse", "HEAD");
+  const given = process.env.usage_base ?? "";
+  const base = /^[0-9a-f]{40}$/.test(given) && !/^0+$/.test(given) && gitOk("cat-file", "-e", `${given}^{commit}`)
+    ? given
+    : null;
+  checkSecrets(base, head);
+  checkDependencies();
+  checkWorkflows();
+  console.log(`\nScan passed for ${head.slice(0, 7)}.`);
+});
