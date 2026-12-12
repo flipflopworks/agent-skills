@@ -45,7 +45,8 @@ Release check, over `origin/release..main`:
 4. zizmor over `.github/workflows`; high findings block.
 5. The infra preview task, when `infra/` changed.
 6. The rules test task, when a `*.rules` file changed; changed rules without a test task block.
-7. A Claude review of the range with the outputs of 1-6; `high` findings block.
+7. Each task in `releaseTasks` (slow local suites such as e2e); a failure blocks.
+8. A Claude review of the range with the outputs of 1-7; `high` findings block.
 
 Every 30 days or 10 releases the review covers the whole repository instead (and on the first release).
 
@@ -88,7 +89,8 @@ zizmor = "<version>"
   "fromQueue": false,
   "tagPrefix": null,
   "infraPreview": "infra:preview",
-  "rulesTest": "test:rules"
+  "rulesTest": "test:rules",
+  "releaseTasks": ["test:e2e"]
 }
 ```
 
@@ -100,4 +102,9 @@ zizmor = "<version>"
 - `includes` replaces mise's default task directories: keep `"mise-tasks"` (or whichever the repository uses)
   in the list, or its file tasks disappear.
 - Pin `ref` to a commit: the tasks run with your credentials, and mise caches a branch without updating it.
-- The deploy workflow triggers on `push: { branches: [release] }`; its cloud identity trusts `refs/heads/release`.
+- `releaseTasks`: slow local test tasks the release check runs and blocks on (e2e suites). Tests run on the laptop,
+  not on GitHub: `pre-submit` at every push, `releaseTasks` at every release.
+- GitHub only deploys. The deploy workflow triggers on `push: { branches: [release] }`, builds from scratch with no
+  caches, deploys, and smoke-tests the live site; it runs no test suite. Its cloud identity trusts
+  `refs/heads/release`. Nothing runs on pushes to `main`; pull requests (Dependabot) get one Linux job of lint and
+  unit tests, about 2 minutes. After merging a Dependabot PR on GitHub, fast-forward `queue` to `origin/main`.

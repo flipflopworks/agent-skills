@@ -88,6 +88,7 @@ test("verdicts, config and prompt", () => {
     tagPrefix: null,
     infraPreview: null,
     rulesTest: null,
+    releaseTasks: [],
   });
   fs.mkdirSync(path.join(root, ".config"));
   fs.writeFileSync(path.join(root, ".config", "release.json"), '{"deploy":"task:deploy:api","fromQueue":true}');
