@@ -12,6 +12,7 @@ import {
   lastTag,
   loadConfig,
   main,
+  monthTag,
   releaseChecks,
   releaseReview,
   remoteSha,
@@ -36,8 +37,16 @@ main(() => {
   const ci = process.env.GITHUB_ACTIONS === "true";
   const file = process.env.usage_context || "gate-context.json";
   if (process.env.usage_review_only === "true") {
-    const checks = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (checks.head !== git("rev-parse", "HEAD")) throw new Blocked("the checks ran on another commit");
+    const { head, base } = target(cfg);
+    const ran = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (ran.head !== head) throw new Blocked("the checks ran on another commit");
+    const full = !base || !gitOk("rev-parse", "--verify", "--quiet", `refs/tags/${monthTag()}`);
+    const context = Object.fromEntries(Object.entries(ran.context ?? {}).map(([k, v]) => [k, String(v)]));
+    const changed = base ? git("diff", "--name-only", `${base}..${head}`).split("\n") : ["infra/"];
+    context["Infra changes"] = changed.some((f) => f.startsWith("infra/"))
+      ? "infra/ changed: no preview ran here; review IAM, public access and secrets in the infra diff closely"
+      : "none";
+    const checks = { head, base, full, mode: full ? "full" : "release", context };
     releaseReview(checks);
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${checks.full}\n`);
     console.log(`\nGate passed for ${checks.head.slice(0, 7)}.`);
