@@ -3,6 +3,7 @@
 dir="$(git rev-parse --git-common-dir)/security-checks"
 zero=0000000000000000000000000000000000000000
 prefix=$(git config release-checks.tagPrefix)
+gate=$(git config release-checks.gate)
 status=0
 while read -r lref lsha rref rsha; do
   case "$rref" in
@@ -15,7 +16,10 @@ while read -r lref lsha rref rsha; do
   esac
   name=${rref#refs/*/}
   if [ "$lsha" != "$zero" ]; then lsha=$(git rev-parse "$lsha^{commit}" 2>/dev/null || echo "$lsha"); fi
-  if [ "$lsha" = "$zero" ]; then
+  if [ "$kind" = release ] && [ "$gate" = ci ]; then
+    echo "pre-push: $name moves only through the release workflow; use mise run release" >&2
+    status=1
+  elif [ "$lsha" = "$zero" ]; then
     echo "pre-push: deleting $name is not allowed" >&2
     status=1
   elif [ ! -f "$dir/$lsha.$kind" ]; then

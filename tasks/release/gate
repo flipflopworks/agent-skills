@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+//MISE description="The release gate: full tests, scanners and the Claude review of what is new since the last release"
+import {
+  Blocked,
+  fetchOrigin,
+  git,
+  gitOk,
+  lastTag,
+  loadConfig,
+  main,
+  releaseCheck,
+  remoteSha,
+} from "../../lib/release/core.mjs";
+
+main(() => {
+  const cfg = loadConfig();
+  const ci = process.env.GITHUB_ACTIONS === "true";
+  if (!ci) fetchOrigin();
+  if (git("status", "--porcelain")) throw new Blocked("the working tree has uncommitted changes");
+  const head = git("rev-parse", "HEAD");
+  const mainSha = remoteSha("main");
+  if (!mainSha || !gitOk("merge-base", "--is-ancestor", head, mainSha)) {
+    throw new Blocked(`${head.slice(0, 7)} is not on origin/main; only commits on main are released`);
+  }
+  const base = cfg.tagPrefix ? lastTag(cfg.tagPrefix, head) : remoteSha("release");
+  if (base === head) {
+    console.log("origin/release is already at this commit; nothing to check");
+    return;
+  }
+  if (base && !gitOk("merge-base", "--is-ancestor", base, head)) {
+    throw new Blocked("origin/release is not an ancestor of this commit; fix the branches by hand");
+  }
+  releaseCheck(cfg, head, base, { ci });
+  console.log(`\nGate passed for ${head.slice(0, 7)}.`);
+});

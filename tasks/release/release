@@ -3,6 +3,7 @@
 //USAGE flag "--from-queue" help="Run the push check first and push main and release together"
 //USAGE flag "--from-main" help="Release origin/main as it is, even where fromQueue is the default"
 //USAGE flag "--dry-run" help="Run every check, then stop: push and deploy nothing"
+//USAGE flag "--no-wait" help="Gate repos: start the release workflow and return without following it"
 //USAGE arg "[version]" help="Repos with tagPrefix: the version to tag, such as 1.2.0"
 import {
   Blocked,
@@ -25,6 +26,7 @@ import {
   syncHookConfig,
 } from "../../lib/release/core.mjs";
 import { checkActionsBudget } from "../../lib/release/budget.mjs";
+import { releaseFromGitHub } from "../../lib/release/github.mjs";
 
 main(() => {
   const cfg = loadConfig();
@@ -32,6 +34,11 @@ main(() => {
   syncHookConfig(cfg);
   const forced = process.env.usage_from_queue === "true";
   const fromQueue = forced || (cfg.fromQueue && process.env.usage_from_main !== "true");
+  if (cfg.gate === "ci") {
+    if (process.env.usage_dry_run === "true") throw new Blocked("gate repos: run mise run gate for a local dry run");
+    releaseFromGitHub(cfg, { fromQueue, wait: process.env.usage_no_wait !== "true" });
+    return;
+  }
   const tag = cfg.tagPrefix ? `${cfg.tagPrefix}${process.env.usage_version ?? ""}` : null;
   if (cfg.tagPrefix && !process.env.usage_version) throw new Blocked("name the version: mise run release <version>");
   fetchOrigin();

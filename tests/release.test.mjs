@@ -72,6 +72,12 @@ test("pre-push hook lets only checked fast-forwards reach main and release", () 
   git(work, "tag", "-f", "-a", "v1.0.0", sha, "-m", "moved");
   stamp(work, sha, "release");
   assert.equal(git(work, "push", "--quiet", "--force", "origin", "refs/tags/v1.0.0").ok, false, "moved tag");
+
+  git(work, "config", "release-checks.gate", "ci");
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "gated");
+  const gated = git(work, "rev-parse", "HEAD").out;
+  stamp(work, gated, "release");
+  assert.equal(git(work, "push", "--quiet", "origin", "HEAD:refs/heads/release").ok, false, "gate repo release");
 });
 
 test("verdicts, config and prompt", () => {
@@ -90,6 +96,7 @@ test("verdicts, config and prompt", () => {
     infraPreview: null,
     rulesTest: null,
     releaseTasks: [],
+    gate: "local",
     actionsBudget: null,
     localBudget: {},
   });

@@ -1,0 +1,59 @@
+name: release-gate
+
+# Reusable: the release gate of a repository that releases from GitHub (.config/release.json "gate": "ci").
+# Runs mise run gate on one commit of main: pre-submit, release tasks, rules test, gitleaks, osv-scanner,
+# opengrep, zizmor and the Claude review (on the owner's subscription token). No caches: what it passes is
+# what deploys. The caller deploys in a later job that needs this one.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: The commit on main to check
+        required: true
+        type: string
+      mise-version:
+        required: true
+        type: string
+      mise-sha256:
+        required: true
+        type: string
+      claude-version:
+        required: false
+        type: string
+        default: 2.1.346
+      timeout-minutes:
+        required: false
+        type: number
+        default: 40
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  MISE_SKILLS_FETCH: "false"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: ${{ inputs.mise-version }}
+          sha256: ${{ inputs.mise-sha256 }}
+          cache: false
+      - name: Install
+        run: mise run setup
+      - name: Release gate
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_VERSION: ${{ inputs.claude-version }}
+        run: mise x "claude@${CLAUDE_VERSION}" -- mise run gate

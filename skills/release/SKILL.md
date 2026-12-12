@@ -35,7 +35,16 @@ always an ancestor of `main`, and `main` of `queue`.
 
 ## The checks
 
-Push check, over `origin/main..queue`: `pre-submit`, gitleaks, Claude review of the diff.
+Push check, over `origin/main..queue`: `pre-submit` and gitleaks. The Claude review runs once per release, in the
+release check.
+
+**Gate repos** (`"gate": "ci"`): the release check runs on GitHub, so a release works the same from the laptop, a Claude
+cloud session or a phone. `mise run release` (or `gh workflow run release.yml -f sha=<sha>`) starts the repository's
+`release.yml` for the tip of `origin/main`; it calls agent-skills' reusable `release-gate.yml` (`mise run gate`: the
+release check below, from scratch, with the Claude review on the `CLAUDE_CODE_OAUTH_TOKEN` secret from
+`claude setup-token`), then deploys, smoke-tests and moves `release`. The pre-push hook refuses laptop pushes to
+`release`. `mise run gate` on a laptop is the dry run. No infra preview in CI: infra changes reach production only
+through the owner's `mise run infra:up`.
 
 Release check, over `origin/release..main`:
 
@@ -93,7 +102,8 @@ zizmor = "<version>"
   "rulesTest": "test:rules",
   "releaseTasks": ["test:e2e"],
   "actionsBudget": { "deploy.yml": 5, "ci.yml": 2, "monthly": 60 },
-  "localBudget": { "pre-submit": 3, "test:e2e": 10 }
+  "localBudget": { "pre-submit": 3, "test:e2e": 10 },
+  "gate": "local"
 }
 ```
 
