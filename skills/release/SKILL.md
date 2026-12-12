@@ -39,6 +39,7 @@ Push check, over `origin/main..queue`: `pre-submit`, gitleaks, Claude review of 
 
 Release check, over `origin/release..main`:
 
+0. `pre-submit`, when the commit never passed a local push check (a pull request merged on GitHub).
 1. gitleaks over the range (all history on the first release).
 2. osv-scanner over every lockfile; high or critical advisories block.
 3. opengrep over the changed files (all files on a full scan); findings go to the review for triage.
