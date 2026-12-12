@@ -105,7 +105,8 @@ zizmor = "<version>"
 - `includes` replaces mise's default task directories: keep `"mise-tasks"` (or whichever the repository uses)
   in the list, or its file tasks disappear.
 - Pin `ref` to a commit: the tasks run with your credentials, and mise caches a branch without updating it.
-- `releaseTasks`: slow local test tasks the release check runs and blocks on (e2e suites). Tests run on the laptop,
+- `releaseTasks`: slow local test tasks the release check runs and blocks on (e2e suites). Only suites that
+  `pre-submit` does not already run: those ran at `mise run push` on the same commit. Tests run on the laptop,
   not on GitHub: `pre-submit` at every push, `releaseTasks` at every release.
 - `actionsBudget`: billed GitHub Actions minutes, per workflow file (its last run) and `monthly` (this repository,
   this month; Windows minutes count 2, macOS 10 on private repositories). `push` and `release` print the usage and a
