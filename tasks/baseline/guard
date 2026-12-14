@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+//MISE description="Baseline guardrails: focused tests, secret-like files, pnpm release age, review notes, job timeouts"
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const MIN_RELEASE_AGE = 1440;
+const TEST_FILE = /(^|\/)(tests?|e2e|__tests__)\/|[._-](test|spec)\.[cm]?[jt]sx?$/;
+const FOCUS = /\b(describe|it|test|context)\.(only|skip)\s*\(|\b(fdescribe|fit|xdescribe|xit)\s*\(/;
+const SECRET_FILE = [
+  /^\.env(\..+)?$/,
+  /\.(pem|p12|pfx|key|keystore|jks)$/,
+  /-adminsdk-.*\.json$/,
+  /^(service-account|client_secret|credentials).*\.json$/,
+  /^gha-creds-.*\.json$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)$/,
+];
+const SECRET_FILE_OK = /^\.env\.(example|sample|template)$/;
+
+const root = git("rev-parse", "--show-toplevel");
+process.chdir(root);
+const allow = readJson(".config/guard.json")?.allow ?? {};
+const problems = [];
+
+function git(...args) {
+  const r = spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.trim()}`);
+  return r.stdout.trim();
+}
+
+function readJson(p) {
+  return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null;
+}
+
+function report(rule, file, message) {
+  if ((allow[rule] ?? []).some((p) => file === p || file.startsWith(p.endsWith("/") ? p : `${p}/`))) return;
+  problems.push(`${rule}: ${file}: ${message}`);
+}
+
+const files = git("ls-files", "-z").split("\0").filter(Boolean).filter((f) => fs.existsSync(f));
+
+for (const f of files) {
+  const base = path.basename(f);
+  if (!SECRET_FILE_OK.test(base) && SECRET_FILE.some((re) => re.test(base))) {
+    report("secret-file", f, "looks like a credential or environment file; keep it out of git");
+  }
+  if (TEST_FILE.test(f) && !f.includes("node_modules/")) {
+    const lines = fs.readFileSync(f, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (FOCUS.test(line)) report("focused-test", `${f}:${i + 1}`, "a focused or skipped test is left in");
+    });
+  }
+}
+
+if (fs.existsSync("pnpm-workspace.yaml")) {
+  const m = fs.readFileSync("pnpm-workspace.yaml", "utf8").match(/^minimumReleaseAge:\s*(\d+)/m);
+  const age = m ? Number(m[1]) : 0;
+  if (age < MIN_RELEASE_AGE) {
+    report("release-age", "pnpm-workspace.yaml", `minimumReleaseAge is ${age}; set it to at least ${MIN_RELEASE_AGE}`);
+  }
+}
+
+const release = readJson(".config/release.json");
+if (release && release.release !== false && !fs.existsSync(".config/security-review.md")) {
+  report("review-notes", ".config/security-review.md", "missing: the release review needs the product's context");
+}
+
+for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
+  const text = fs.readFileSync(f, "utf8");
+  const jobs = (text.match(/^ {4}runs-on:/gm) ?? []).length;
+  const timeouts = (text.match(/^ {4}timeout-minutes:/gm) ?? []).length;
+  if (timeouts < jobs) report("job-timeout", f, `${jobs - timeouts} job(s) without timeout-minutes`);
+}
+
+if (problems.length) {
+  console.error(problems.join("\n"));
+  console.error(`\nguard: ${problems.length} problem(s). Fix them, or list a deliberate exception in`);
+  console.error('.config/guard.json as {"allow": {"<rule>": ["<path>"]}}.');
+  process.exit(1);
+}
+console.log(`guard: ${files.length} tracked files, no problems`);

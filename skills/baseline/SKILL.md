@@ -1,0 +1,78 @@
+---
+name: baseline
+description: >-
+  The baseline every repository should meet: shared guardrail and site checks, infra tests against mocks, drift
+  checks, supply-chain settings, review notes, test budgets and agent rules. Use when creating a repository, when
+  asked to audit or harden one, when adding infra, a deploy, a publishing script or a CI workflow, or when a
+  `guard` or `security-headers` check fails.
+---
+
+# Repository baseline
+
+Practices proven in one repository and worth having in all of them. Each item says how to check it and how to
+apply it. An item that does not fit a repository is skipped with a one-line reason in its agent notes
+(`CLAUDE.md` or `AGENTS.md`), not silently.
+
+## Shared tasks
+
+Include them from this repository, pinned to a commit, next to the release tasks:
+
+```toml
+[task_config]
+includes = [
+  "git::https://github.com/<owner>/agent-skills.git//tasks/release?ref=<sha>",
+  "git::https://github.com/<owner>/agent-skills.git//tasks/baseline?ref=<sha>",
+]
+```
+
+- `mise run guard`: fails on focused or skipped tests left in (`.only`, `.skip`, `fit`, `xit`), tracked files that
+  look like credentials (`.env`, `*.pem`, `*.key`, `*-adminsdk-*.json`, `gha-creds-*.json`...), a pnpm
+  `minimumReleaseAge` under 1440 minutes, a releasing repository without `.config/security-review.md`, and
+  workflow jobs without `timeout-minutes`. Run it in `pre-submit`. A deliberate exception goes in
+  `.config/guard.json` as `{"allow": {"<rule>": ["<path or prefix>"]}}`, with the reason in the agent notes.
+- `mise run security-headers -- <url>`: fetches the live site and checks HSTS (a year or more), a
+  Content-Security-Policy, framing refused, `nosniff`, a Referrer-Policy, and the domain's SPF and DMARC records
+  (skipped on shared hosting domains). Run it after a deploy that touches headers or DNS, and wrap it in a repo
+  task with the site's URL (`site:headers`). It reads public data, so a cloud session can run it.
+
+## Checklist
+
+1. **Supply chain.** pnpm waits a day before installing a new version: `minimumReleaseAge: 1440` in
+   `pnpm-workspace.yaml` (most poisoned releases are pulled within hours). CI installs with
+   `--frozen-lockfile --ignore-scripts` where install scripts are not needed. Tools pinned in `mise.toml` with
+   `mise.lock` checksums; GitHub Actions pinned by commit SHA.
+2. **Review notes.** `.config/security-review.md` tells the release review what the product handles (personal
+   data, payments, logs with legal retention), who may do what, and which decisions are deliberate, so the review
+   neither misses a real risk nor flags a decision again. Owner decisions go there with a date.
+3. **Infra tests against mocks.** The infra program runs against mocked providers in `pre-submit` (no cloud, no
+   credentials) and asserts security facts: no service account keys, grants as single members (no binding that
+   replaces a whole member list), workload identity limited to the release branch and the right workflow, roles
+   no wider than the project, nothing public that should not be. Coarse tests, one per fact, plus a happy path.
+4. **Drift check.** A task that fails when the cloud no longer matches the infra state, for example
+   `pulumi refresh --preview-only --expect-no-changes --stack <stack>`, named `infra:drift`. Set
+   `"infraDrift": "infra:drift"` in `.config/release.json`: the release check runs it on the laptop before the
+   infra preview (cloud sessions hold no infra credentials and skip it).
+5. **Security headers and mail records.** The hosting config sets the headers `security-headers` checks; a domain
+   that sends no mail publishes `v=spf1 -all` and `v=DMARC1; p=reject`.
+6. **Budgets in tests.** Where speed or memory matters, the test states the limit and fails past it
+   ("longest gap 277 ms, want < 1261"), so a slowdown fails like a bug instead of being noticed later. Measure
+   what users feel: time to first result, longest blocking gap, peak memory, bundle size.
+7. **Publishing scripts tested against a stand-in.** A script that uploads, tags or publishes runs in a test
+   against a local stand-in for the service (a fake storage API, a temporary bare git remote) before it is
+   trusted with the real one.
+8. **Deploy only reviewed code.** Anything the infra program bundles or uploads (function code, job code) is
+   built from a clean checkout of a reviewed ref (`origin/main` or `origin/release`), checked in code, so a dirty
+   laptop tree cannot reach production.
+9. **Minimal GitHub Actions.** GitHub only deploys: no workflow on pushes to `main` or on pull requests, tests run
+   on the laptop or a cloud session (`release` skill). Every job has `timeout-minutes` of about twice its usual
+   time.
+10. **Agent rules by area.** When the agent notes pass a few hundred lines, split rules by area into
+    `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index, so an
+    agent loads only what the task touches.
+
+## Auditing a repository
+
+1. Run `mise run guard` and fix or record each finding.
+2. Walk the checklist; for each item note present, missing or not applicable, with the file that shows it.
+3. Apply the missing items in small commits, each with its test or check, then `mise run pre-submit`.
+4. Record what was skipped and why in the agent notes.

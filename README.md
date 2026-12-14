@@ -10,6 +10,7 @@ repository's own config and docs, not here.
 | [mise](skills/mise/SKILL.md) | Exact tool pins, lockfile, tasks, environments, coding-agent setup, `[skills]`, CI |
 | [gcloud](skills/gcloud/SKILL.md) | Per-repo account and project, identity checks, CLI vs ADC, impersonation, headless limits |
 | [posthog](skills/posthog/SKILL.md) | Pinning the project, read-only access, HogQL patterns, event and property definitions |
+| [baseline](skills/baseline/SKILL.md) | What every repository should meet: guardrails, infra tests and drift, supply chain, headers, budgets |
 | [release](skills/release/SKILL.md) | Push local main and release, each behind security checks; uses the shared tasks below |
 
 ## Using the skills with mise
@@ -55,6 +56,9 @@ to release) and `release-setup` (pre-push hook; moves an old queue branch into m
 first: gitleaks, osv-scanner, opengrep, zizmor, the repository's infra preview and rules tests, and a Claude Code
 review on the subscription of whoever runs it. The [release skill](skills/release/SKILL.md) explains the flow and
 setup.
+
+`tasks/baseline/` holds `guard` (repository guardrails for `pre-submit`) and `security-headers` (a live site's
+headers and mail records); the [baseline skill](skills/baseline/SKILL.md) explains them.
 
 ```toml
 [task_config]

@@ -5,7 +5,7 @@ lockfile = true
 experimental = true
 
 [task_config]
-includes = ["tasks/release"]
+includes = ["tasks/release", "tasks/baseline"]
 
 [tools]
 node = "26.15.0"
@@ -17,4 +17,4 @@ run = "node --test tests/"
 
 [tasks."pre-submit"]
 description = "Run everything that must pass before a push"
-depends = ["test"]
+depends = ["test", "guard"]

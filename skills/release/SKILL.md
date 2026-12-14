@@ -56,7 +56,7 @@ Release check, over `origin/release..main`:
 2. osv-scanner over every lockfile; high or critical advisories block.
 3. opengrep over the changed files (all files on a full scan); findings go to the review for triage.
 4. zizmor over `.github/workflows`; high findings block.
-5. The infra preview task, when `infra/` changed. A cloud session holds no infra credentials: it skips the
+5. The infra drift task (`infraDrift`, laptop only), then the infra preview task, when `infra/` changed. A cloud session holds no infra credentials: it skips the
    preview when the repo has `.github/workflows/infra.yml` (the release then prints how to start that workflow,
    which previews and applies on GitHub) and blocks otherwise, so the batch goes from the laptop.
 6. The rules test task, when a `*.rules` file changed; changed rules without a test task block.
@@ -105,6 +105,7 @@ zizmor = "<version>"
   "fromLocal": false,
   "tagPrefix": null,
   "infraPreview": "infra:preview",
+  "infraDrift": "infra:drift",
   "rulesTest": "test:rules",
   "releaseTasks": ["test:e2e"],
   "actionsBudget": { "deploy.yml": 5, "ci.yml": 2, "monthly": 60 },
@@ -120,6 +121,8 @@ zizmor = "<version>"
 - `includes` replaces mise's default task directories: keep `"mise-tasks"` (or whichever the repository uses)
   in the list, or its file tasks disappear.
 - Pin `ref` to a commit: the tasks run with your credentials, and mise caches a branch without updating it.
+- `infraDrift`: a task that fails when the cloud differs from the infra state (`infra:drift`, see the baseline
+  skill). On the laptop it runs before the infra preview; a failure blocks.
 - `releaseTasks`: slow local test tasks the release check runs and blocks on (e2e suites). Only suites that
   `pre-submit` does not already run: those ran at `mise run push` on the same commit. Tests run on the laptop,
   not on GitHub: `pre-submit` at every push, `releaseTasks` at every release.

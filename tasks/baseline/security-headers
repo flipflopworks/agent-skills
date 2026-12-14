@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+//MISE description="Check a live site's security headers and its domain's SPF and DMARC records"
+//USAGE arg "<url>" help="the site, such as https://example.com/"
+import dns from "node:dns/promises";
+
+const url = new URL(process.env.usage_url);
+const domain = url.hostname.replace(/^www\./, "");
+const problems = [];
+const ok = [];
+
+const res = await fetch(url, { method: "GET", redirect: "follow" });
+const h = (name) => res.headers.get(name) ?? "";
+console.log(`${url.href} -> ${res.status} ${res.url}`);
+
+function expect(label, pass, detail) {
+  (pass ? ok : problems).push(`${pass ? "ok  " : "MISS"} ${label}${detail ? `: ${detail}` : ""}`);
+}
+
+const hsts = h("strict-transport-security");
+const maxAge = Number(hsts.match(/max-age=(\d+)/)?.[1] ?? 0);
+expect("Strict-Transport-Security, max-age of a year or more", maxAge >= 31536000, hsts || "absent");
+const csp = h("content-security-policy");
+expect("Content-Security-Policy", Boolean(csp), csp ? `${csp.slice(0, 80)}${csp.length > 80 ? "..." : ""}` : "absent");
+expect(
+  "framing refused (CSP frame-ancestors or X-Frame-Options)",
+  /frame-ancestors/.test(csp) || /deny|sameorigin/i.test(h("x-frame-options")),
+  h("x-frame-options") || (/frame-ancestors[^;]*/.exec(csp)?.[0] ?? "absent"),
+);
+expect("X-Content-Type-Options: nosniff", /nosniff/i.test(h("x-content-type-options")), h("x-content-type-options"));
+expect("Referrer-Policy", Boolean(h("referrer-policy")), h("referrer-policy") || "absent");
+
+async function txt(name) {
+  try {
+    return (await dns.resolveTxt(name)).map((r) => r.join(""));
+  } catch {
+    return [];
+  }
+}
+if (/\.web\.app$|\.firebaseapp\.com$|\.github\.io$|\.pages\.dev$/.test(domain)) {
+  ok.push(`skip mail records: ${domain} is a shared hosting domain`);
+} else {
+  const spf = (await txt(domain)).find((r) => r.startsWith("v=spf1"));
+  expect("SPF record", Boolean(spf), spf ?? "absent (a domain that sends no mail should publish v=spf1 -all)");
+  const dmarc = (await txt(`_dmarc.${domain}`)).find((r) => r.startsWith("v=DMARC1"));
+  expect("DMARC record", Boolean(dmarc), dmarc ?? "absent (v=DMARC1; p=reject for a domain that sends no mail)");
+}
+
+console.log([...ok, ...problems].join("\n"));
+if (problems.length) {
+  console.error(`\nsecurity-headers: ${problems.length} missing. Firebase Hosting sets headers in firebase.json.`);
+  process.exit(1);
+}

@@ -88,6 +88,7 @@ test("verdicts, config and prompt", () => {
     fromLocal: false,
     tagPrefix: null,
     infraPreview: null,
+    infraDrift: null,
     rulesTest: null,
     releaseTasks: [],
     actionsBudget: null,
@@ -189,4 +190,31 @@ test("release-setup moves an old queue branch into main and installs the hook", 
   assert.equal(git(work, "rev-parse", "HEAD").out, queued);
   assert.equal(git(work, "rev-parse", "--verify", "--quiet", "refs/heads/queue").ok, false);
   assert.ok(fs.existsSync(path.join(work, ".git", "hooks", "pre-push")));
+});
+
+test("guard flags focused tests, secret-like files, a short pnpm release age, missing notes and timeouts", () => {
+  const work = sandbox();
+  const guard = path.join(path.dirname(HOOK), "..", "..", "tasks", "baseline", "guard");
+  const run = () => spawnSync(process.execPath, [guard], { cwd: work, encoding: "utf8" });
+  fs.writeFileSync(path.join(work, "a.test.ts"), 'test("a", () => {});\n');
+  fs.writeFileSync(path.join(work, ".env.example"), "KEY=\n");
+  git(work, "add", ".");
+  assert.equal(run().status, 0, run().stderr);
+
+  fs.writeFileSync(path.join(work, "a.test.ts"), `test${".only"}("a", () => {});\n`);
+  fs.writeFileSync(path.join(work, ".env"), "KEY=x\n");
+  fs.writeFileSync(path.join(work, "pnpm-workspace.yaml"), "minimumReleaseAge: 0\n");
+  fs.mkdirSync(path.join(work, ".config"));
+  fs.writeFileSync(path.join(work, ".config", "release.json"), "{}");
+  fs.mkdirSync(path.join(work, ".github", "workflows"), { recursive: true });
+  fs.writeFileSync(path.join(work, ".github", "workflows", "d.yml"), "jobs:\n  d:\n    runs-on: ubuntu-latest\n");
+  git(work, "add", "-f", ".");
+  const bad = run();
+  assert.equal(bad.status, 1);
+  for (const rule of ["focused-test", "secret-file", "release-age", "review-notes", "job-timeout"]) {
+    assert.match(bad.stderr, new RegExp(`^${rule}: `, "m"));
+  }
+
+  fs.writeFileSync(path.join(work, ".config", "guard.json"), JSON.stringify({ allow: { "secret-file": [".env"] } }));
+  assert.doesNotMatch(run().stderr, /^secret-file: /m);
 });
