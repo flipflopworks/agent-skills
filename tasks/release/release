@@ -65,6 +65,14 @@ main(() => {
   if (tag) pushTag(head, tag);
   else pushRef(head, "release");
   recordRelease(checks.full, head);
+  if (checks.infraDeferred) {
+    console.log(
+      "\ninfra/ changed: apply it with the infra workflow (preview, then up, on GitHub):\n" +
+        "  gh api -X POST repos/{owner}/{repo}/actions/workflows/infra.yml/dispatches -f ref=release\n" +
+        "then follow the run with gh api repos/{owner}/{repo}/actions/runs. A plan that deletes or replaces " +
+        "resources stops; start it again with -F inputs[allow-replace]=true only after checking the plan.",
+    );
+  }
   if (cfg.deploy === "ci") {
     console.log("\nReleased. CI deploys origin/release now.");
   } else if (cfg.deploy.startsWith("task:")) {

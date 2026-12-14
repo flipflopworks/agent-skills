@@ -54,7 +54,9 @@ Release check, over `origin/release..main`:
 2. osv-scanner over every lockfile; high or critical advisories block.
 3. opengrep over the changed files (all files on a full scan); findings go to the review for triage.
 4. zizmor over `.github/workflows`; high findings block.
-5. The infra preview task, when `infra/` changed.
+5. The infra preview task, when `infra/` changed. A cloud session holds no infra credentials: it skips the
+   preview when the repo has `.github/workflows/infra.yml` (the release then prints how to start that workflow,
+   which previews and applies on GitHub) and blocks otherwise, so the batch goes from the laptop.
 6. The rules test task, when a `*.rules` file changed; changed rules without a test task block.
 7. Each task in `releaseTasks` (slow local suites such as e2e); a failure blocks.
 8. A Claude review of the range with the outputs of 1-7; `high` findings block.

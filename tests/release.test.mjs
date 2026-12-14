@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { budgetWarnings } from "../lib/release/budget.mjs";
-import { Blocked, buildPrompt, loadConfig, parseVerdict, recordTaskTime } from "../lib/release/core.mjs";
+import { Blocked, buildPrompt, checkInfra, loadConfig, parseVerdict, recordTaskTime } from "../lib/release/core.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib", "release", "pre-push.sh");
 
@@ -150,5 +150,26 @@ test("budgets warn on slow workflows, a high month and slow local tasks", () => 
     assert.equal(log.trim().split("\n").length, 3);
   } finally {
     process.chdir(cwd);
+  }
+});
+
+test("a cloud session leaves an infra change to the infra workflow, and blocks it without one", () => {
+  const work = sandbox();
+  const cwd = process.cwd();
+  const remote = process.env.CLAUDE_CODE_REMOTE;
+  process.chdir(work);
+  process.env.CLAUDE_CODE_REMOTE = "true";
+  try {
+    const cfg = { infraPreview: "infra:preview" };
+    assert.match(checkInfra(cfg, ["web/a.ts"], false).summary, /unchanged/);
+    assert.match(checkInfra(cfg, ["web/a.ts"], true).summary, /not previewed in a cloud session/);
+    assert.throws(() => checkInfra(cfg, ["infra/index.ts"], false), Blocked);
+    fs.mkdirSync(path.join(work, ".github", "workflows"), { recursive: true });
+    fs.writeFileSync(path.join(work, ".github", "workflows", "infra.yml"), "");
+    assert.equal(checkInfra(cfg, ["infra/index.ts"], false).deferred, true);
+  } finally {
+    process.chdir(cwd);
+    if (remote === undefined) delete process.env.CLAUDE_CODE_REMOTE;
+    else process.env.CLAUDE_CODE_REMOTE = remote;
   }
 });
