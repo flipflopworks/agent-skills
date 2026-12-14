@@ -196,7 +196,7 @@ test("guard flags focused tests, secret-like files, a short pnpm release age, mi
   const work = sandbox();
   const guard = path.join(path.dirname(HOOK), "..", "..", "tasks", "baseline", "guard");
   const run = () => spawnSync(process.execPath, [guard], { cwd: work, encoding: "utf8" });
-  fs.writeFileSync(path.join(work, "a.test.ts"), 'test("a", () => {});\n');
+  fs.writeFileSync(path.join(work, "a.test.ts"), 'test("a", () => {});\nfit([a, b]);\n');
   fs.writeFileSync(path.join(work, ".env.example"), "KEY=\n");
   git(work, "add", ".");
   assert.equal(run().status, 0, run().stderr);

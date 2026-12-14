@@ -6,7 +6,7 @@ import path from "node:path";
 
 const MIN_RELEASE_AGE = 1440;
 const TEST_FILE = /(^|\/)(tests?|e2e|__tests__)\/|[._-](test|spec)\.[cm]?[jt]sx?$/;
-const FOCUS = /\b(describe|it|test|context)\.(only|skip)\s*\(|\b(fdescribe|fit|xdescribe|xit)\s*\(/;
+const FOCUS = /\b(describe|it|test|context)\.(only|skip)\s*\(|\b(fdescribe|fit|xdescribe|xit)\s*\(\s*["'`]/;
 const SECRET_FILE = [
   /^\.env(\..+)?$/,
   /\.(pem|p12|pfx|key|keystore|jks)$/,
