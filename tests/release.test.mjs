@@ -177,7 +177,9 @@ test("a cloud session leaves an infra change to the infra workflow, and blocks i
 test("release-setup moves an old queue branch into main and installs the hook", () => {
   const work = sandbox();
   fs.rmSync(path.join(work, ".git", "hooks", "pre-push"));
-  git(work, "switch", "--quiet", "-c", "queue");
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "on old main, already upstream");
+  git(work, "switch", "--quiet", "-c", "queue", "HEAD~1");
+  git(work, "cherry-pick", "--quiet", "--allow-empty", "main");
   git(work, "commit", "--quiet", "--allow-empty", "-m", "queued");
   const queued = git(work, "rev-parse", "HEAD").out;
   const setup = path.join(path.dirname(HOOK), "..", "..", "tasks", "release", "release-setup");

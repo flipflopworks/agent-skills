@@ -45,14 +45,15 @@ function moveQueueToMain() {
   const queue = git("rev-parse", "refs/heads/queue");
   const hasMain = gitOk("rev-parse", "--verify", "--quiet", "refs/heads/main");
   const main = hasMain ? git("rev-parse", "refs/heads/main") : null;
-  if (main && !gitOk("merge-base", "--is-ancestor", main, queue)) {
+  const unique = main ? git("cherry", queue, main).split("\n").filter((l) => l.startsWith("+")) : [];
+  if (unique.length) {
     throw new Blocked("local main has commits that queue lacks; move them onto queue by hand, then run this again");
   }
   const branch = git("branch", "--show-current");
   if (branch === "queue" || branch === "main") {
     if (git("status", "--porcelain")) throw new Blocked("commit the working tree first, then run this again");
   }
-  if (branch === "main") git("merge", "--ff-only", "--quiet", queue);
+  if (branch === "main") git("reset", "--keep", "--quiet", queue);
   else git("branch", "--force", "main", queue);
   if (branch === "queue") git("switch", "--quiet", "main");
   git("branch", "--delete", "--force", "queue");
