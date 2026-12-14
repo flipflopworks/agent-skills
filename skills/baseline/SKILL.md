@@ -30,7 +30,8 @@ includes = [
   `minimumReleaseAge` under 1440 minutes, a releasing repository without `.config/security-review.md`, workflow
   jobs without `timeout-minutes`, and, when `infra/Pulumi.yaml` exists, infra without tests, a `pre-submit` that
   runs no `infra` task, and a releasing repository without `infraDrift`. Run it in `pre-submit`. A deliberate
-  exception goes in `.config/guard.json` as `{"allow": {"<rule>": ["<path or prefix>"]}}`, with the reason in the agent notes.
+  exception goes in `.config/guard.json` as `{"allow": {"<rule>": ["<path or prefix>"]}}`, with the reason in the
+  agent notes.
 - `mise run security-headers -- <url>`: fetches the live site and checks HSTS (a year or more), a
   Content-Security-Policy, framing refused, `nosniff`, a Referrer-Policy, and the domain's SPF and DMARC records
   (skipped on shared hosting domains). Run it after a deploy that touches headers or DNS, and wrap it in a repo
