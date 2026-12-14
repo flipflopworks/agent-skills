@@ -218,3 +218,30 @@ test("guard flags focused tests, secret-like files, a short pnpm release age, mi
   fs.writeFileSync(path.join(work, ".config", "guard.json"), JSON.stringify({ allow: { "secret-file": [".env"] } }));
   assert.doesNotMatch(run().stderr, /^secret-file: /m);
 });
+
+test("guard wants infra tests in pre-submit and a drift check when a releasing repo has Pulumi infra", () => {
+  const work = sandbox();
+  const guard = path.join(path.dirname(HOOK), "..", "..", "tasks", "baseline", "guard");
+  const run = () => spawnSync(process.execPath, [guard], { cwd: work, encoding: "utf8" });
+  fs.mkdirSync(path.join(work, "infra"));
+  fs.mkdirSync(path.join(work, ".config"));
+  fs.writeFileSync(path.join(work, "infra", "Pulumi.yaml"), "name: x\n");
+  fs.writeFileSync(path.join(work, ".config", "release.json"), "{}");
+  fs.writeFileSync(path.join(work, ".config", "security-review.md"), "- notes\n");
+  git(work, "add", ".");
+  const bare = run();
+  assert.equal(bare.status, 1);
+  assert.match(bare.stderr, /^infra-tests: infra\/: no tests/m);
+  assert.match(bare.stderr, /^infra-drift: /m);
+
+  fs.writeFileSync(path.join(work, "infra", "stack.test.ts"), 'test("a", () => {});\n');
+  fs.writeFileSync(path.join(work, "mise.toml"), '[tasks.pre-submit]\ndepends = ["check"]\n');
+  git(work, "add", ".");
+  assert.match(run().stderr, /^infra-tests: mise\.toml: pre-submit does not run/m);
+
+  fs.writeFileSync(path.join(work, "mise.toml"), '[tasks.pre-submit]\ndepends = ["check", "infra:check"]\n');
+  fs.writeFileSync(path.join(work, ".config", "release.json"), '{"infraDrift": "infra:drift"}');
+  git(work, "add", ".");
+  const good = run();
+  assert.equal(good.status, 0, good.stderr);
+});

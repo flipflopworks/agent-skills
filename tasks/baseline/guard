@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-//MISE description="Baseline guardrails: focused tests, secret-like files, pnpm release age, review notes, job timeouts"
+//MISE description="Baseline guardrails: tests, secret-like files, release age, review notes, job timeouts, infra"
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,6 +63,30 @@ if (fs.existsSync("pnpm-workspace.yaml")) {
 const release = readJson(".config/release.json");
 if (release && release.release !== false && !fs.existsSync(".config/security-review.md")) {
   report("review-notes", ".config/security-review.md", "missing: the release review needs the product's context");
+}
+
+function preSubmitText() {
+  if (!fs.existsSync("mise.toml")) return "";
+  const toml = fs.readFileSync("mise.toml", "utf8");
+  const m = toml.match(/^\[tasks\.(?:"pre-submit"|pre-submit)\]\n([\s\S]*?)(?=^\[|(?![\s\S]))/m);
+  if (!m) return "";
+  const scripts = [...m[1].matchAll(/\bnode\s+([\w./-]+\.[cm]?js)\b/g)]
+    .map((s) => s[1])
+    .filter((s) => fs.existsSync(s));
+  return [m[1], ...scripts.map((s) => fs.readFileSync(s, "utf8"))].join("\n");
+}
+
+if (fs.existsSync("infra/Pulumi.yaml")) {
+  const infraTests = files.some((f) => f.startsWith("infra/") && /(^|[/._-])(test|spec)(\.[cm]?[jt]sx?)$/.test(f));
+  const inGate = /["'`\s](mise run )?infra(:[\w-]+)?["'`\s]/.test(preSubmitText());
+  if (!infraTests) {
+    report("infra-tests", "infra/", "no tests: run the Pulumi program against mocks and assert its security facts");
+  } else if (!inGate) {
+    report("infra-tests", "mise.toml", "pre-submit does not run an infra task, so the infra tests never gate a push");
+  }
+  if (release && release.release !== false && !release.infraDrift) {
+    report("infra-drift", ".config/release.json", 'no "infraDrift": the release cannot tell when the cloud drifted');
+  }
 }
 
 for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
