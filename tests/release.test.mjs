@@ -85,7 +85,7 @@ test("verdicts, config and prompt", () => {
   assert.deepEqual(loadConfig(root), {
     release: true,
     deploy: "ci",
-    fromQueue: false,
+    fromLocal: false,
     tagPrefix: null,
     infraPreview: null,
     rulesTest: null,
@@ -98,7 +98,7 @@ test("verdicts, config and prompt", () => {
   fs.writeFileSync(path.join(root, ".config", "security-review.md"), "Payments run in functions/.");
   const cfg = loadConfig(root);
   assert.equal(cfg.deploy, "task:deploy:api");
-  assert.equal(cfg.fromQueue, true);
+  assert.equal(cfg.fromLocal, true);
 
   const work = sandbox();
   fs.mkdirSync(path.join(work, ".config"));
@@ -172,4 +172,19 @@ test("a cloud session leaves an infra change to the infra workflow, and blocks i
     if (remote === undefined) delete process.env.CLAUDE_CODE_REMOTE;
     else process.env.CLAUDE_CODE_REMOTE = remote;
   }
+});
+
+test("release-setup moves an old queue branch into main and installs the hook", () => {
+  const work = sandbox();
+  fs.rmSync(path.join(work, ".git", "hooks", "pre-push"));
+  git(work, "switch", "--quiet", "-c", "queue");
+  git(work, "commit", "--quiet", "--allow-empty", "-m", "queued");
+  const queued = git(work, "rev-parse", "HEAD").out;
+  const setup = path.join(path.dirname(HOOK), "..", "..", "tasks", "release", "release-setup");
+  const r = spawnSync(process.execPath, [setup], { cwd: work, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(git(work, "branch", "--show-current").out, "main");
+  assert.equal(git(work, "rev-parse", "HEAD").out, queued);
+  assert.equal(git(work, "rev-parse", "--verify", "--quiet", "refs/heads/queue").ok, false);
+  assert.ok(fs.existsSync(path.join(work, ".git", "hooks", "pre-push")));
 });

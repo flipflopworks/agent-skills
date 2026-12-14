@@ -1,46 +1,48 @@
 ---
 name: release
 description: >-
-  Move work from a local queue branch to main and from main to a release branch, each behind security checks
+  Move work from local main to origin/main and from main to a release branch, each behind security checks
   (secrets, dependency advisories, code patterns, workflows, infra preview, a Claude review), with the mise tasks
   push, release and release-setup. Use whenever work is ready to leave the machine, to publish or release, when a
   push to main or release is refused, or when a check blocks.
 ---
 
-# Release: queue, main, release
+# Release: main, release
 
-Three branches. Agents commit to a local `queue` and never push `main` or `release` by hand.
+Agents commit to local `main` and never push `main` or `release` by hand.
 
-| Branch | Where | Moves by | Check |
-|---|---|---|---|
-| `queue` | local only, never pushed | commits, or `wt merge queue` from a worktree branch | `pre-submit` |
-| `main` | origin | `mise run push`: fast-forward to `queue` | push check |
-| `release` | origin | `mise run release`: fast-forward to `main` | release check |
+| Branch | Moves by | Check |
+|---|---|---|
+| local `main` | commits, or `wt merge main` from a worktree branch | `pre-submit` |
+| `origin/main` | `mise run push`: fast-forward to local `main` | push check |
+| `release` | `mise run release`: fast-forward to `origin/main` | release check |
 
 A push to `release` deploys (or `mise run release` runs the deploy task, per `.config/release.json`). `release` is
-always an ancestor of `main`, and `main` of `queue`.
+always an ancestor of `origin/main`, and `origin/main` of local `main`. The pre-push hook refuses a plain `git push`
+of `main` or `release` that has not passed its check.
 
 ## Tasks
 
-- `mise run release-setup`: once per clone. Creates `queue` at `origin/main` and installs the pre-push hook.
-- `mise run push`: on `queue`, with a clean tree. Runs `pre-submit`, gitleaks over the new commits and a Claude
-  review of the diff, then pushes `queue` to `main`.
+- `mise run release-setup`: once per clone. Installs the pre-push hook; a clone that still has the old `queue`
+  branch gets it moved into `main` (fast-forward) and deleted.
+- `mise run push`: on local `main`, with a clean tree. Fast-forwards to `origin/main` first when only GitHub moved
+  (a merged Dependabot PR), runs `pre-submit` and gitleaks over the new commits, then pushes `main`.
 - `mise run release`: releases `origin/main`; the checkout must be at that commit. Runs the release check, then
   pushes `release`.
-- `mise run release --from-queue`: both checks, then pushes `main` and `release` together. Repos with
-  `"fromQueue": true` do this by default; `--from-main` releases `origin/main` alone.
+- `mise run release --from-local`: both checks on local `main`, then pushes `main` and `release` together. Repos
+  with `"fromLocal": true` do this by default; `--from-origin` releases `origin/main` alone.
 - `mise run release --dry-run`: every check, then stop; nothing is pushed or deployed.
 - Repos that release by tag (`"tagPrefix": "v"`): `mise run release <version>` checks the range since the last
   such tag, then creates and pushes `<prefix><version>`; there is no `release` branch, and release tags never move.
 
 ## The checks
 
-Push check, over `origin/main..queue`: `pre-submit` and gitleaks. The Claude review runs once per release, in the
+Push check, over `origin/main..main`: `pre-submit` and gitleaks. The Claude review runs once per release, in the
 release check.
 
 **Laptop or Claude cloud session**: both run the same tasks. The cloud SessionStart hook runs `mise run
 release-setup`, so the pre-push hook guards `main` and `release` there too; there the session's own branch plays
-the role of `queue`. A release check is the expensive step
+the role of local `main`. A release check is the expensive step
 (tests, scanners, Claude review on your own plan), so batch changes and release once. CI only deploys: its deploy
 workflow runs `mise run scan` (gitleaks over the pushed range, osv-scanner, zizmor; about a minute, no repository
 code) before building, so the cheap scanners do not rest on the session's word alone. `mise run gate` is a dry run
@@ -66,14 +68,14 @@ machines), the review covers the whole repository instead, as on the first relea
 
 ## When a check blocks
 
-- Fix the cause on `queue`, commit, and run the task again. Never skip a check, edit the hook, delete stamps or
+- Fix the cause on `main`, commit, and run the task again. Never skip a check, edit the hook, delete stamps or
   push with `--no-verify`.
 - Secrets: remove them, and treat any that reached a remote as leaked (rotate first).
 - Advisories: upgrade, or override the transitive version (pnpm `overrides`). For an accepted risk with no fix,
   add an `[[IgnoredVulns]]` entry with `id`, `ignoreUntil` and `reason` to `osv-scanner.toml`, and tell the owner.
 - A review finding you believe is wrong: tell the owner with the finding and your reasoning; do not argue it away
   by rewording code. Add lasting context about the product to `.config/security-review.md`.
-- `origin/main has commits that queue lacks`: `git rebase origin/main` on `queue`, then run `pre-submit`.
+- `origin/main has commits that local main lacks`: `git rebase origin/main` on `main`, then run `pre-submit`.
 
 Reports and pass stamps live in `.git/security-checks/` (never committed). A stamp names the exact commit, so any
 new commit needs the check again.
@@ -100,7 +102,7 @@ zizmor = "<version>"
 {
   "release": true,
   "deploy": "ci",
-  "fromQueue": false,
+  "fromLocal": false,
   "tagPrefix": null,
   "infraPreview": "infra:preview",
   "rulesTest": "test:rules",
@@ -112,7 +114,7 @@ zizmor = "<version>"
 
 - Take opengrep from `github:opengrep/opengrep`: the aqua entry has no linux-x64 download to lock, so CI
   fails `mise install --locked`.
-- `release: false` for repos that only use `queue` and `push` (no deploy); they need only gitleaks.
+- `release: false` for repos that only use `push` (no deploy); they need only gitleaks.
 - `deploy`: `ci` (a workflow deploys pushes to `release`), `task:<name>` (run that mise task after the push) or
   `none`.
 - `includes` replaces mise's default task directories: keep `"mise-tasks"` (or whichever the repository uses)
@@ -129,5 +131,5 @@ zizmor = "<version>"
 - Give every workflow job a `timeout-minutes` of about twice its budget, so a hung job is killed early.
 - GitHub only deploys. The deploy workflow triggers on `push: { branches: [release] }`, builds from scratch with no
   caches, deploys, and smoke-tests the live site; it runs no test suite. Its cloud identity trusts
-  `refs/heads/release`. Nothing runs on pushes to `main`; pull requests (Dependabot) get one Linux job of lint and
-  unit tests, about 2 minutes. After merging a Dependabot PR on GitHub, fast-forward `queue` to `origin/main`.
+  `refs/heads/release`. Nothing runs on pushes to `main` or on pull requests. After merging a Dependabot PR on
+  GitHub, `mise run push` fast-forwards local `main` to it.

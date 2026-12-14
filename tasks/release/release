@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 //MISE description="Check main in depth and fast-forward origin/release to it, which deploys"
-//USAGE flag "--from-queue" help="Run the push check first and push main and release together"
-//USAGE flag "--from-main" help="Release origin/main as it is, even where fromQueue is the default"
+//USAGE flag "--from-local" help="Run the push check on local main first and push main and release together"
+//USAGE flag "--from-origin" help="Release origin/main as it is, even where fromLocal is the default"
 //USAGE flag "--dry-run" help="Run every check, then stop: push and deploy nothing"
 //USAGE arg "[version]" help="Repos with tagPrefix: the version to tag, such as 1.2.0"
 import {
@@ -20,8 +20,8 @@ import {
   releaseCheck,
   remoteSha,
   requireCleanAt,
-  catchUpQueue,
-  requireCleanQueue,
+  catchUp,
+  requireCleanWork,
   step,
   syncHookConfig,
 } from "../../lib/release/core.mjs";
@@ -31,18 +31,18 @@ main(() => {
   const cfg = loadConfig();
   if (!cfg.release) throw new Blocked("this repository has no release branch (.config/release.json: release false)");
   syncHookConfig(cfg);
-  const forced = process.env.usage_from_queue === "true";
-  const fromQueue = forced || (cfg.fromQueue && process.env.usage_from_main !== "true");
+  const forced = process.env.usage_from_local === "true";
+  const fromLocal = forced || (cfg.fromLocal && process.env.usage_from_origin !== "true");
   const tag = cfg.tagPrefix ? `${cfg.tagPrefix}${process.env.usage_version ?? ""}` : null;
   if (cfg.tagPrefix && !process.env.usage_version) throw new Blocked("name the version: mise run release <version>");
   fetchOrigin();
   if (tag && gitOk("rev-parse", "--verify", "--quiet", `refs/tags/${tag}`)) throw new Blocked(`${tag} already exists`);
   const mainSha = remoteSha("main");
   let head = mainSha;
-  if (fromQueue) {
-    head = catchUpQueue(requireCleanQueue(), mainSha);
+  if (fromLocal) {
+    head = catchUp(requireCleanWork(), mainSha);
     if (!gitOk("merge-base", "--is-ancestor", mainSha, head)) {
-      throw new Blocked("origin/main has commits that queue lacks; run git rebase origin/main on queue first");
+      throw new Blocked("origin/main has commits that local main lacks; run git rebase origin/main first");
     }
     if (head !== mainSha && !hasStamp(head, "push")) pushCheck(head, mainSha);
   } else {

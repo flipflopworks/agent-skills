@@ -10,7 +10,7 @@ repository's own config and docs, not here.
 | [mise](skills/mise/SKILL.md) | Exact tool pins, lockfile, tasks, environments, coding-agent setup, `[skills]`, CI |
 | [gcloud](skills/gcloud/SKILL.md) | Per-repo account and project, identity checks, CLI vs ADC, impersonation, headless limits |
 | [posthog](skills/posthog/SKILL.md) | Pinning the project, read-only access, HogQL patterns, event and property definitions |
-| [release](skills/release/SKILL.md) | Local queue, push to main and release, each behind security checks; uses the shared tasks below |
+| [release](skills/release/SKILL.md) | Push local main and release, each behind security checks; uses the shared tasks below |
 
 ## Using the skills with mise
 
@@ -50,10 +50,11 @@ Without mise, copy or symlink a skill directory into the agent's skills director
 
 ## Shared release tasks
 
-`tasks/release/` holds mise file tasks that any repository can include: `push` (queue to main), `release` (main to
-release) and `release-setup` (local queue branch and pre-push hook). Each move runs security checks first:
-gitleaks, osv-scanner, opengrep, zizmor, the repository's infra preview and rules tests, and a Claude Code review
-on the subscription of whoever runs it. The [release skill](skills/release/SKILL.md) explains the flow and setup.
+`tasks/release/` holds mise file tasks that any repository can include: `push` (local main to origin), `release` (main
+to release) and `release-setup` (pre-push hook; moves an old queue branch into main). Each move runs security checks
+first: gitleaks, osv-scanner, opengrep, zizmor, the repository's infra preview and rules tests, and a Claude Code
+review on the subscription of whoever runs it. The [release skill](skills/release/SKILL.md) explains the flow and
+setup.
 
 ```toml
 [task_config]

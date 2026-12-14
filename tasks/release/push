@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-//MISE description="Check the queue (pre-submit, secrets, Claude review) and fast-forward origin/main to it"
+//MISE description="Check local main (pre-submit, secrets) and fast-forward origin/main to it"
 import {
   Blocked,
   fetchOrigin,
@@ -9,23 +9,23 @@ import {
   pushCheck,
   pushRef,
   remoteSha,
-  catchUpQueue,
-  requireCleanQueue,
+  catchUp,
+  requireCleanWork,
 } from "../../lib/release/core.mjs";
 import { checkActionsBudget } from "../../lib/release/budget.mjs";
 
 main(() => {
   fetchOrigin();
-  let head = requireCleanQueue();
+  let head = requireCleanWork();
   const base = remoteSha("main");
   if (!base) throw new Blocked("origin/main does not exist");
-  head = catchUpQueue(head, base);
+  head = catchUp(head, base);
   if (head === base) {
-    console.log("queue equals origin/main; nothing to push");
+    console.log("main equals origin/main; nothing to push");
     return;
   }
   if (!gitOk("merge-base", "--is-ancestor", base, head)) {
-    throw new Blocked("origin/main has commits that queue lacks; run git rebase origin/main on queue first");
+    throw new Blocked("origin/main has commits that local main lacks; run git rebase origin/main first");
   }
   pushCheck(head, base);
   pushRef(head, "main");

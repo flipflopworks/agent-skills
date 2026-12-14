@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-//MISE description="Once per clone: create the local queue branch and install the pre-push hook that guards main"
+//MISE description="Once per clone: work on local main (an old queue branch moves into it); install the pre-push hook"
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -18,9 +18,10 @@ const MARK = "release-checks pre-push hook";
 
 main(() => {
   fetchOrigin();
-  if (!gitOk("rev-parse", "--verify", "--quiet", "refs/heads/queue")) {
-    git("branch", "--no-track", "queue", "origin/main");
-    console.log("created queue at origin/main");
+  moveQueueToMain();
+  if (!gitOk("rev-parse", "--verify", "--quiet", "refs/heads/main")) {
+    git("branch", "main", "origin/main");
+    console.log("created main at origin/main");
   }
   const hooksPath = gitOk("config", "core.hooksPath") ? git("config", "core.hooksPath") : null;
   const common = git("rev-parse", "--git-common-dir");
@@ -34,5 +35,26 @@ main(() => {
   fs.copyFileSync(path.join(LIB, "pre-push.sh"), hook);
   fs.chmodSync(hook, 0o755);
   console.log(`installed ${hook}`);
-  if (git("branch", "--show-current") !== "queue") console.log("switch to queue to work: git switch queue");
+  if (git("branch", "--show-current") !== "main" && process.env.CLAUDE_CODE_REMOTE !== "true") {
+    console.log("switch to main to work: git switch main");
+  }
 });
+
+function moveQueueToMain() {
+  if (!gitOk("rev-parse", "--verify", "--quiet", "refs/heads/queue")) return;
+  const queue = git("rev-parse", "refs/heads/queue");
+  const hasMain = gitOk("rev-parse", "--verify", "--quiet", "refs/heads/main");
+  const main = hasMain ? git("rev-parse", "refs/heads/main") : null;
+  if (main && !gitOk("merge-base", "--is-ancestor", main, queue)) {
+    throw new Blocked("local main has commits that queue lacks; move them onto queue by hand, then run this again");
+  }
+  const branch = git("branch", "--show-current");
+  if (branch === "queue" || branch === "main") {
+    if (git("status", "--porcelain")) throw new Blocked("commit the working tree first, then run this again");
+  }
+  if (branch === "main") git("merge", "--ff-only", "--quiet", queue);
+  else git("branch", "--force", "main", queue);
+  if (branch === "queue") git("switch", "--quiet", "main");
+  git("branch", "--delete", "--force", "queue");
+  console.log(`moved queue into main at ${queue.slice(0, 7)} and deleted queue; work on main from now on`);
+}
