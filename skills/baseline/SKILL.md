@@ -25,25 +25,37 @@ includes = [
 ]
 ```
 
-- `mise run guard`: fails on focused or skipped tests left in (`.only`, `.skip`, `fit`, `xit`), tracked files that
-  look like credentials (`.env`, `*.pem`, `*.key`, `*-adminsdk-*.json`, `gha-creds-*.json`...), a pnpm
-  `minimumReleaseAge` under 1440 minutes, a releasing repository without `.config/security-review.md`, workflow
-  jobs without `timeout-minutes`, and, when `infra/Pulumi.yaml` exists, infra without tests, a `pre-submit` that
-  runs no `infra` task, and a releasing repository without `infraDrift`. It also fails on a `[skills.*]` entry of
-  `mise.toml` that `mise.lock` does not hold at the same source, path and ref (`mise install --locked` refuses the
-  whole install then; run `mise lock`), and on a `.claude/hooks/mise-cloud.sh` that is not a verbatim copy of
-  `lib/cloud/mise-cloud.sh` at the pinned ref. Run it in `pre-submit`. A deliberate
-  exception goes in `.config/guard.json` as `{"allow": {"<rule>": ["<path or prefix>"]}}`, with the reason in the
-  agent notes.
-- `mise run security-headers -- <url>`: fetches the live site and checks HSTS (a year or more), a
-  Content-Security-Policy, framing refused, `nosniff`, a Referrer-Policy, and the domain's SPF and DMARC records
-  (skipped on shared hosting domains). Run it after a deploy that touches headers or DNS, and wrap it in a repo
-  task with the site's URL (`site:headers`). It reads public data, so a cloud session can run it.
+- `mise run guard`: fails on focused or skipped tests left in (`.only`, `.skip`, `fit`, `xit`, `xtest`) in
+  JavaScript and TypeScript test files, tracked files that look like credentials (`.env`, `*.pem`, `*.key`,
+  `*-adminsdk-*.json`, `gha-creds-*.json`...), a pnpm project whose `minimumReleaseAge` is under 1440 minutes,
+  a releasing repository without `.config/security-review.md`, workflow jobs without `timeout-minutes`, and, when
+  `infra/Pulumi.yaml` exists, infra without tests, a `pre-submit` that runs no `infra` task, and a releasing
+  repository without `infraDrift`. It also fails on a `[skills.*]` entry of `mise.toml` (or `mise.<env>.toml`)
+  that its lockfile does not hold at the same source, path and ref (`mise install --locked` refuses the whole
+  install then; run `mise lock`), and on a `.claude/hooks/mise-cloud.sh` that is not a verbatim copy of
+  `lib/cloud/mise-cloud.sh` at the pinned ref. Run it in `pre-submit`.
+- The guard reads the repository's shape instead of assuming one: every `pnpm-lock.yaml` or
+  `pnpm-workspace.yaml` directory is checked, and a missing `minimumReleaseAge` counts as pnpm's own default (1440
+  from pnpm 11, 0 before); test files are the union of the runners' default patterns; jobs are found at any
+  indentation; `pre-submit` may be a `mise.toml` table or a file task; infra tests may be TypeScript, Go or
+  Python. Its fixed names (`pre-submit`, `infra/`, `.config/release.json`) are the ones the release tasks use.
+  Each constant names its source in the script.
+- One mechanism for exceptions: a path the repository deliberately keeps goes in `.config/guard.json` as
+  `{"allow": {"<rule>": ["<path or prefix>"]}}` (rules: `secret-file`, `focused-test`, `release-age`,
+  `review-notes`, `infra-tests`, `infra-drift`, `mise-lock`, `cloud-hook`, `job-timeout`), with the reason in the
+  agent notes. The repository's own values (budgets, URLs, task names) stay in its own config and tasks.
+- `mise run security-headers -- <url>`: fetches the live site and checks HSTS (a year or more, the preload
+  list's minimum), a Content-Security-Policy, framing refused (`frame-ancestors *` does not count), `nosniff`, a
+  Referrer-Policy, and the domain's SPF and DMARC records (DMARC may come from the parent domain, as RFC 7489
+  allows; skipped on shared hosting domains such as `web.app` or `github.io`). Run it after a deploy that
+  touches headers or DNS, and wrap it in a repo task with the site's URL (`site:headers`). It reads public data,
+  so a cloud session can run it.
 
 ## Checklist
 
 1. **Supply chain.** pnpm waits a day before installing a new version: `minimumReleaseAge: 1440` in
-   `pnpm-workspace.yaml` (most poisoned releases are pulled within hours). CI installs with
+   `pnpm-workspace.yaml`, pnpm's default from version 11 (most poisoned releases are pulled within hours;
+   [pnpm](https://pnpm.io/supply-chain-security)). Write it out anyway, so an older pnpm keeps it too. CI installs with
    `--frozen-lockfile --ignore-scripts` where install scripts are not needed. Tools pinned in `mise.toml` with
    `mise.lock` checksums; GitHub Actions pinned by commit SHA.
 2. **Review notes.** `.config/security-review.md` tells the release review what the product handles (personal
@@ -68,8 +80,10 @@ includes = [
    the page starts, or use the SDK's slim build with only the extensions in use; mark internal packages
    `"sideEffects": false` so a barrel import does not drag schema libraries into the browser; split routes; prefer
    native HTML (`<details>`) to heavy widgets. Then set the budget a little above the trimmed weight and raise it
-   only on purpose, in the commit that needs it. The ceiling is 365 KB per page (a 3 s load on a budget Android
-   phone); a heavier screen is skipped with its reason and a plan to trim in the agent notes.
+   only on purpose, in the commit that needs it. The ceiling is 365 KB per page: the compressed JavaScript that fits a
+   3 s load on a budget Android phone
+   ([The Performance Inequality Gap, 2024](https://infrequently.org/2024/01/performance-inequality-gap-2024/)); a
+   heavier screen is skipped with its reason and a plan to trim in the agent notes.
 8. **Publishing scripts tested against a stand-in.** A script that uploads, tags or publishes runs in a test
    against a local stand-in for the service (a fake storage API, a temporary bare git remote) before it is
    trusted with the real one.
@@ -78,10 +92,12 @@ includes = [
    laptop tree cannot reach production.
 10. **Minimal GitHub Actions.** GitHub only deploys: no workflow on pushes to `main` or on pull requests, tests
     run on the laptop or a cloud session (`release` skill). Every job has `timeout-minutes` of about twice its
-    usual time.
-11. **Agent rules by area.** When the agent notes pass a few hundred lines, split rules by area into
-    `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index, so an
-    agent loads only what the task touches.
+    usual time; without it a hung job runs until GitHub's 360-minute default.
+11. **Agent rules by area.** When the agent notes pass about 200 lines (Claude Code's target for a `CLAUDE.md`;
+    longer files cost context and adherence, [memory docs](https://code.claude.com/docs/en/memory)), split rules by
+    area into `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index.
+    Give each rule file a `paths` field so it loads only when the task touches those files; without one it loads
+    every session.
 
 ## Auditing a repository
 

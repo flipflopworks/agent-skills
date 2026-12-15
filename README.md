@@ -58,7 +58,9 @@ review on the subscription of whoever runs it. The [release skill](skills/releas
 setup.
 
 `tasks/baseline/` holds `guard` (repository guardrails for `pre-submit`) and `security-headers` (a live site's
-headers and mail records); the [baseline skill](skills/baseline/SKILL.md) explains them.
+headers and mail records); the [baseline skill](skills/baseline/SKILL.md) explains them. Their thresholds are tool
+defaults or published conventions, each with its source in the script; a repository records a deliberate
+exception in its own `.config/guard.json` (`{"allow": {"<rule>": ["<path>"]}}`).
 
 `lib/cloud/mise-cloud.sh` is a Claude Code SessionStart hook: mise skills and `hook-env` everywhere, and in cloud
 sessions trust, `mise install`, `mise run release-setup` and `mise run setup`. Repositories copy it verbatim to
@@ -83,8 +85,8 @@ renames one.
 
 ## Contributing
 
-- One skill per tool, named after the tool. Keep `SKILL.md` short (about 150 lines) and move long material to
-  `references/`.
+- One skill per tool, named after the tool. Keep `SKILL.md` short, about 150 lines and well under the 500 the
+  [Agent Skills spec](https://agentskills.io/specification) allows, and move long material to `references/`.
 - Generic content only: no personal or company names, accounts, project ids, domains or secrets. Use
   placeholders such as `<project-id>`.
 - Check commands and flags against the tool's own `--help` before documenting them.

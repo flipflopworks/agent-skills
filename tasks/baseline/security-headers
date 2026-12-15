@@ -16,14 +16,19 @@ function expect(label, pass, detail) {
   (pass ? ok : problems).push(`${pass ? "ok  " : "MISS"} ${label}${detail ? `: ${detail}` : ""}`);
 }
 
+// A year is the shortest max-age the HSTS preload list accepts
+// (https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security).
 const hsts = h("strict-transport-security");
 const maxAge = Number(hsts.match(/max-age=(\d+)/)?.[1] ?? 0);
 expect("Strict-Transport-Security, max-age of a year or more", maxAge >= 31536000, hsts || "absent");
 const csp = h("content-security-policy");
 expect("Content-Security-Policy", Boolean(csp), csp ? `${csp.slice(0, 80)}${csp.length > 80 ? "..." : ""}` : "absent");
+// `frame-ancestors *` allows every framer, so it does not count
+// (https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html).
+const ancestors = /frame-ancestors([^;]*)/.exec(csp)?.[1].trim();
 expect(
   "framing refused (CSP frame-ancestors or X-Frame-Options)",
-  /frame-ancestors/.test(csp) || /deny|sameorigin/i.test(h("x-frame-options")),
+  (ancestors !== undefined && ancestors !== "*") || /deny|sameorigin/i.test(h("x-frame-options")),
   h("x-frame-options") || (/frame-ancestors[^;]*/.exec(csp)?.[0] ?? "absent"),
 );
 expect("X-Content-Type-Options: nosniff", /nosniff/i.test(h("x-content-type-options")), h("x-content-type-options"));
@@ -36,17 +41,36 @@ async function txt(name) {
     return [];
   }
 }
-if (/\.web\.app$|\.firebaseapp\.com$|\.github\.io$|\.pages\.dev$/.test(domain)) {
-  ok.push(`skip mail records: ${domain} is a shared hosting domain`);
+// Mail records belong to whoever owns the registrable domain. These are shared hosting suffixes from the private
+// section of the Public Suffix List (https://publicsuffix.org/list/): their owners publish the records, not the site.
+const SHARED_HOSTING = [
+  ...["web.app", "firebaseapp.com", "hosted.app", "appspot.com"],
+  ...["github.io", "pages.dev", "vercel.app", "netlify.app"],
+];
+// DMARC applies from the domain itself or, failing that, from its organizational domain (RFC 7489 section 6.6.3,
+// https://www.rfc-editor.org/rfc/rfc7489#section-6.6.3), so a site on a subdomain is covered by its parent's policy.
+// Without the suffix list, walk up one label at a time, stopping above the top-level domain.
+async function dmarcRecord(name) {
+  const labels = name.split(".");
+  for (let i = 0; i < labels.length - 1; i++) {
+    const found = (await txt(`_dmarc.${labels.slice(i).join(".")}`)).find((r) => r.startsWith("v=DMARC1"));
+    if (found) return i ? `${found} (from ${labels.slice(i).join(".")})` : found;
+  }
+  return null;
+}
+const shared = SHARED_HOSTING.find((s) => domain === s || domain.endsWith(`.${s}`));
+if (shared) {
+  ok.push(`skip mail records: ${domain} is on the shared hosting domain ${shared}`);
 } else {
   const spf = (await txt(domain)).find((r) => r.startsWith("v=spf1"));
   expect("SPF record", Boolean(spf), spf ?? "absent (a domain that sends no mail should publish v=spf1 -all)");
-  const dmarc = (await txt(`_dmarc.${domain}`)).find((r) => r.startsWith("v=DMARC1"));
+  const dmarc = await dmarcRecord(domain);
   expect("DMARC record", Boolean(dmarc), dmarc ?? "absent (v=DMARC1; p=reject for a domain that sends no mail)");
 }
 
 console.log([...ok, ...problems].join("\n"));
 if (problems.length) {
-  console.error(`\nsecurity-headers: ${problems.length} missing. Firebase Hosting sets headers in firebase.json.`);
+  console.error(`\nsecurity-headers: ${problems.length} missing.`);
+  console.error("The hosting config sets the headers (firebase.json, vercel.json, _headers...).");
   process.exit(1);
 }

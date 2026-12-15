@@ -4,9 +4,24 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+// Each constant below is a tool default or a published convention; the source is next to it. A repository that
+// differs on purpose lists the path in .config/guard.json "allow" (one mechanism, with the reason in its agent notes).
+
+// pnpm's own default since pnpm 11: new versions wait a day (https://pnpm.io/supply-chain-security). Before 11 the
+// default was 0 (off), so an older pnpm, or one the guard cannot tell, needs the setting written out.
 const MIN_RELEASE_AGE = 1440;
-const TEST_FILE = /(^|\/)(tests?|e2e|__tests__)\/|[._-](test|spec)\.[cm]?[jt]sx?$/;
-const FOCUS = /\b(describe|it|test|context)\.(only|skip)\s*\(|\b(fdescribe|fit|xdescribe|xit)\s*\(\s*["'`]/;
+const PNPM_DEFAULT_AGE_SINCE = 11;
+// The focus and skip APIs below are JavaScript, so only JavaScript and TypeScript sources are read. Test files are
+// the union of the runners' default patterns: Vitest, Jest and Playwright (*.test.*, *.spec.*), Jest (__tests__/),
+// node --test (test/, *-test.*, *_test.*, test-*.*, test.*) and Mocha (test/), plus the common tests/ and e2e/.
+const JS_SOURCE = /\.[cm]?[jt]sx?$/;
+const TEST_FILE = /(^|\/)(tests?|e2e|__tests__)\/|(^|\/)test(-[^/]*)?\.[cm]?[jt]sx?$|[._-](test|spec)\.[cm]?[jt]sx?$/;
+// Jest, Vitest, Mocha and node:test: describe/it/test/context .only and .skip; Jest's aliases fit, fdescribe, xit,
+// xtest and xdescribe (https://jestjs.io/docs/api).
+const FOCUS = /\b(describe|it|test|context)\.(only|skip)\s*\(|\b(fdescribe|fit|xdescribe|xit|xtest)\s*\(\s*["'`]/;
+// Credential files by the names their tools give them: dotenv files (https://github.com/motdotla/dotenv: "do not
+// commit your .env file"), private keys and keystores, Firebase Admin SDK and Google service account keys, the
+// credentials file google-github-actions/auth writes (gha-creds-*.json) and SSH keys. Example files are fine.
 const SECRET_FILE = [
   /^\.env(\..+)?$/,
   /\.(pem|p12|pfx|key|keystore|jks)$/,
@@ -16,6 +31,9 @@ const SECRET_FILE = [
   /^id_(rsa|dsa|ecdsa|ed25519)$/,
 ];
 const SECRET_FILE_OK = /^\.env\.(example|sample|template)$/;
+// Where mise looks for file tasks when [task_config] includes is not set
+// (https://mise.jdx.dev/tasks/task-discovery.html).
+const MISE_TASK_DIRS = ["mise-tasks", ".mise-tasks", ".mise/tasks", ".config/mise/tasks", "mise/tasks"];
 
 const root = git("rev-parse", "--show-toplevel");
 process.chdir(root);
@@ -33,7 +51,9 @@ function readJson(p) {
 }
 
 function report(rule, file, message) {
-  if ((allow[rule] ?? []).some((p) => file === p || file.startsWith(p.endsWith("/") ? p : `${p}/`))) return;
+  // An entry names a file (findings at file:line included) or a directory prefix.
+  const covers = (p) => file === p || file.startsWith(`${p}:`) || file.startsWith(p.endsWith("/") ? p : `${p}/`);
+  if ((allow[rule] ?? []).some(covers)) return;
   problems.push(`${rule}: ${file}: ${message}`);
 }
 
@@ -44,7 +64,7 @@ for (const f of files) {
   if (!SECRET_FILE_OK.test(base) && SECRET_FILE.some((re) => re.test(base))) {
     report("secret-file", f, "looks like a credential or environment file; keep it out of git");
   }
-  if (TEST_FILE.test(f) && !f.includes("node_modules/")) {
+  if (JS_SOURCE.test(f) && TEST_FILE.test(f) && !f.includes("node_modules/")) {
     const lines = fs.readFileSync(f, "utf8").split("\n");
     lines.forEach((line, i) => {
       if (FOCUS.test(line)) report("focused-test", `${f}:${i + 1}`, "a focused or skipped test is left in");
@@ -52,11 +72,28 @@ for (const f of files) {
   }
 }
 
-if (fs.existsSync("pnpm-workspace.yaml")) {
-  const m = fs.readFileSync("pnpm-workspace.yaml", "utf8").match(/^minimumReleaseAge:\s*(\d+)/m);
-  const age = m ? Number(m[1]) : 0;
+// The pnpm major version the repository pins: mise.toml [tools] pnpm, else package.json packageManager.
+function pnpmMajor() {
+  const toml = fs.existsSync("mise.toml") ? fs.readFileSync("mise.toml", "utf8") : "";
+  const pin =
+    toml.match(/^["']?pnpm["']?\s*=\s*["'](\d+)/m)?.[1] ??
+    readJson("package.json")?.packageManager?.match(/^pnpm@(\d+)/)?.[1];
+  return pin ? Number(pin) : null;
+}
+
+// Every pnpm project (a tracked pnpm-lock.yaml or pnpm-workspace.yaml) reads minimumReleaseAge from the
+// pnpm-workspace.yaml in its directory.
+const pnpmFiles = files.filter((f) => /(^|\/)pnpm-(lock|workspace)\.yaml$/.test(f) && !f.includes("node_modules/"));
+for (const dir of new Set(pnpmFiles.map((f) => path.dirname(f)))) {
+  const ws = path.join(dir, "pnpm-workspace.yaml");
+  const m = fs.existsSync(ws) ? fs.readFileSync(ws, "utf8").match(/^minimumReleaseAge:\s*(\d+)/m) : null;
+  const fallback = (pnpmMajor() ?? 0) >= PNPM_DEFAULT_AGE_SINCE ? MIN_RELEASE_AGE : 0;
+  const age = m ? Number(m[1]) : fallback;
   if (age < MIN_RELEASE_AGE) {
-    report("release-age", "pnpm-workspace.yaml", `minimumReleaseAge is ${age}; set it to at least ${MIN_RELEASE_AGE}`);
+    const why = m
+      ? `minimumReleaseAge is ${age}`
+      : `no minimumReleaseAge and pnpm older than ${PNPM_DEFAULT_AGE_SINCE}`;
+    report("release-age", ws, `${why}; set it to at least ${MIN_RELEASE_AGE}`);
   }
 }
 
@@ -65,19 +102,27 @@ if (release && release.release !== false && !fs.existsSync(".config/security-rev
   report("review-notes", ".config/security-review.md", "missing: the release review needs the product's context");
 }
 
+// The pre-submit task's text (the name the release tasks run): its [tasks.pre-submit] table in mise.toml or its file
+// task, plus any `node <script>.js` it calls.
 function preSubmitText() {
-  if (!fs.existsSync("mise.toml")) return "";
-  const toml = fs.readFileSync("mise.toml", "utf8");
-  const m = toml.match(/^\[tasks\.(?:"pre-submit"|pre-submit)\]\n([\s\S]*?)(?=^\[|(?![\s\S]))/m);
-  if (!m) return "";
-  const scripts = [...m[1].matchAll(/\bnode\s+([\w./-]+\.[cm]?js)\b/g)]
+  const toml = fs.existsSync("mise.toml") ? fs.readFileSync("mise.toml", "utf8") : "";
+  const table = toml.match(/^\[tasks\.(?:"pre-submit"|pre-submit)\][ \t]*\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1];
+  const includes = toml.match(/^includes\s*=\s*\[([^\]]*)\]/m)?.[1];
+  const dirs = includes ? [...includes.matchAll(/["']([^"':]+)["']/g)].map((d) => d[1]) : MISE_TASK_DIRS;
+  const fileTask = dirs.map((d) => path.join(d, "pre-submit")).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+  const text = table ?? (fileTask ? fs.readFileSync(fileTask, "utf8") : "");
+  const scripts = [...text.matchAll(/\bnode\s+([\w./-]+\.[cm]?js)\b/g)]
     .map((s) => s[1])
     .filter((s) => fs.existsSync(s));
-  return [m[1], ...scripts.map((s) => fs.readFileSync(s, "utf8"))].join("\n");
+  return [text, ...scripts.map((s) => fs.readFileSync(s, "utf8"))].join("\n");
 }
 
+// Test files in the languages Pulumi programs are written in: *.test.ts / *.spec.ts, Go's *_test.go and pytest's
+// test_*.py / *_test.py (https://www.pulumi.com/docs/iac/guides/testing/unit/).
+const INFRA_TEST = /(^|[/._-])(test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$/;
+
 if (fs.existsSync("infra/Pulumi.yaml")) {
-  const infraTests = files.some((f) => f.startsWith("infra/") && /(^|[/._-])(test|spec)(\.[cm]?[jt]sx?)$/.test(f));
+  const infraTests = files.some((f) => f.startsWith("infra/") && INFRA_TEST.test(f));
   const inGate = /["'`\s](mise run )?infra(:[\w-]+)?["'`\s]/.test(preSubmitText());
   if (!infraTests) {
     report("infra-tests", "infra/", "no tests: run the Pulumi program against mocks and assert its security facts");
@@ -89,26 +134,31 @@ if (fs.existsSync("infra/Pulumi.yaml")) {
   }
 }
 
-// Each [skills.<name>] table of mise.toml as {key: value}, and each [[skills.<name>]] entry of mise.lock.
+// Each [skills.<name>] table of a mise config as {key: value}, and each [[skills.<name>]] entry of its lockfile.
 function skillTables(text, header) {
   const out = [];
   for (const m of text.matchAll(header)) {
     const body = text.slice(m.index + m[0].length).split(/^\[/m)[0];
-    const keys = Object.fromEntries([...body.matchAll(/^(\w+)\s*=\s*"([^"]*)"/gm)].map((k) => [k[1], k[2]]));
+    const pairs = [...body.matchAll(/^(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gm)];
+    const keys = Object.fromEntries(pairs.map((k) => [k[1], k[2] ?? k[3]]));
     out.push({ name: m[1], keys });
   }
   return out;
 }
 
-if (fs.existsSync("mise.toml") && fs.existsSync("mise.lock")) {
-  const declared = skillTables(fs.readFileSync("mise.toml", "utf8"), /^\[skills\.([\w-]+)\]\s*$/gm);
-  const locked = skillTables(fs.readFileSync("mise.lock", "utf8"), /^\[\[skills\.([\w-]+)\]\]\s*$/gm);
+// mise.toml locks into mise.lock and mise.<env>.toml into mise.<env>.lock; local ones are not committed
+// (https://mise.jdx.dev/dev-tools/mise-lock.html).
+for (const config of files.filter((f) => /^mise(\.[\w-]+)?\.toml$/.test(f) && !/\blocal\.toml$/.test(f))) {
+  const lockfile = config.replace(/\.toml$/, ".lock");
+  if (!fs.existsSync(lockfile)) continue;
+  const declared = skillTables(fs.readFileSync(config, "utf8"), /^\[skills\.([\w-]+)\]\s*$/gm);
+  const locked = skillTables(fs.readFileSync(lockfile, "utf8"), /^\[\[skills\.([\w-]+)\]\]\s*$/gm);
   for (const { name, keys } of declared) {
     const want = Object.entries(keys).filter(([k]) => ["source", "path", "ref", "version"].includes(k));
     const match = locked.some((l) => l.name === name && want.every(([k, v]) => l.keys[k] === v));
     if (!match) {
       const what = locked.some((l) => l.name === name) ? "is locked at another source, path or ref" : "is not locked";
-      report("mise-lock", "mise.lock", `skill ${name} ${what}: run mise lock (mise install --locked refuses it)`);
+      report("mise-lock", lockfile, `skill ${name} ${what}: run mise lock (mise install --locked refuses it)`);
     }
   }
 }
@@ -121,11 +171,35 @@ if (fs.existsSync(HOOK) && fs.existsSync(sharedHook) && fs.realpathSync(HOOK) !=
   }
 }
 
+// Jobs without timeout-minutes run until GitHub's default of 360 minutes
+// (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). Jobs are the keys one level
+// under `jobs:`, at whatever indentation the file uses; a job that calls a reusable workflow (uses:, no runs-on:)
+// cannot set it. GitHub reads only files directly in .github/workflows.
+function jobsWithoutTimeout(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*#/.test(l));
+  const indent = (l) => l.match(/^ */)[0].length;
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (start < 0) return [];
+  const body = [];
+  for (const l of lines.slice(start + 1)) {
+    if (indent(l) === 0) break;
+    body.push(l);
+  }
+  const jobIndent = body.length ? indent(body[0]) : 0;
+  const jobs = [];
+  for (const l of body) {
+    if (indent(l) === jobIndent) jobs.push({ name: l.trim().replace(/:.*$/, ""), keys: [] });
+    else if (jobs.length && jobs.at(-1).keyIndent === undefined) jobs.at(-1).keyIndent = indent(l);
+    if (indent(l) > jobIndent && indent(l) === jobs.at(-1)?.keyIndent) {
+      jobs.at(-1).keys.push(l.trim().replace(/:.*$/, ""));
+    }
+  }
+  return jobs.filter((j) => j.keys.includes("runs-on") && !j.keys.includes("timeout-minutes")).map((j) => j.name);
+}
+
 for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
-  const text = fs.readFileSync(f, "utf8");
-  const jobs = (text.match(/^ {4}runs-on:/gm) ?? []).length;
-  const timeouts = (text.match(/^ {4}timeout-minutes:/gm) ?? []).length;
-  if (timeouts < jobs) report("job-timeout", f, `${jobs - timeouts} job(s) without timeout-minutes`);
+  const missing = jobsWithoutTimeout(fs.readFileSync(f, "utf8"));
+  if (missing.length) report("job-timeout", f, `job(s) without timeout-minutes: ${missing.join(", ")}`);
 }
 
 if (problems.length) {

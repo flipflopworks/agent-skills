@@ -74,3 +74,132 @@ test("cloud-hook passes on a verbatim copy and fails on a changed one", () => {
 test("cloud-hook is skipped in a repo without the hook", () => {
   assert.equal(guard(repo({ "README.md": "x\n" })).ok, true);
 });
+
+test("mise-lock pairs mise.<env>.toml with mise.<env>.lock", () => {
+  const dir = repo({
+    "mise.mobile.toml": `[skills.release]\n${SKILL(B)}`,
+    "mise.mobile.lock": `[[skills.release]]\n${SKILL(A)}`,
+  });
+  const r = guard(dir);
+  assert.equal(r.ok, false);
+  assert.match(r.out, /mise-lock: mise\.mobile\.lock: skill release is locked at another source/);
+});
+
+const PNPM = (version, workspace) => ({
+  "mise.toml": `[tools]\npnpm = "${version}"\n`,
+  "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+  ...(workspace === undefined ? {} : { "pnpm-workspace.yaml": workspace }),
+});
+
+test("release-age takes pnpm's own default of a day from pnpm 11 on", () => {
+  assert.equal(guard(repo(PNPM("12.28.0"))).ok, true);
+  assert.equal(guard(repo(PNPM("11.0.0", "packages:\n  - web\n"))).ok, true);
+  const r = guard(repo(PNPM("10.16.0")));
+  assert.equal(r.ok, false);
+  assert.match(r.out, /release-age: pnpm-workspace\.yaml: no minimumReleaseAge and pnpm older than 11/);
+});
+
+test("release-age fails on a lower setting, in nested pnpm projects too", () => {
+  const nested = { "infra/pnpm-lock.yaml": "", "infra/pnpm-workspace.yaml": "minimumReleaseAge: 60\n" };
+  const r = guard(repo({ ...PNPM("12.28.0"), ...nested }));
+  assert.equal(r.ok, false);
+  assert.match(r.out, /release-age: infra\/pnpm-workspace\.yaml: minimumReleaseAge is 60/);
+  assert.doesNotMatch(r.out, /release-age: pnpm-workspace\.yaml/);
+});
+
+test("release-age honours an allow entry in .config/guard.json", () => {
+  const allow = JSON.stringify({ allow: { "release-age": ["pnpm-workspace.yaml"] } });
+  assert.equal(guard(repo({ ...PNPM("10.16.0"), ".config/guard.json": allow })).ok, true);
+});
+
+// Built from parts so that guard does not flag this file.
+const ONLY = `describe${".only"}('x', () => {});\n`;
+
+test("focused-test reads JavaScript and TypeScript test files only", () => {
+  assert.equal(guard(repo({ "tests/fixture.md": ONLY, "tool_test.go": "t.Skip()\n" })).ok, true);
+  const names = ["tests/a.mjs", "src/a.test.ts", "web/a.spec.tsx", "src/__tests__/a.js", "a_test.mjs", "test-a.js"];
+  for (const name of names) {
+    const r = guard(repo({ [name]: ONLY }));
+    assert.equal(r.ok, false, name);
+    assert.match(r.out, /focused-test/);
+  }
+  assert.equal(guard(repo({ "src/a.test.ts": `${"x"}test('x', () => {});\n` })).ok, false);
+});
+
+const WORKFLOW = (indent, timeout) => {
+  const i = " ".repeat(indent);
+  const lines = [
+    "on: workflow_dispatch",
+    "jobs:",
+    `${i}build:`,
+    `${i}${i}runs-on: ubuntu-latest`,
+    ...(timeout ? [`${i}${i}timeout-minutes: 10`] : []),
+    `${i}${i}steps:`,
+    `${i}${i}${i}- run: echo`,
+    `${i}${i}${i}  timeout-minutes: 1`,
+    `${i}call:`,
+    `${i}${i}uses: ./.github/workflows/other.yml`,
+  ];
+  return `${lines.join("\n")}\n`;
+};
+
+test("job-timeout finds jobs at any indentation and skips reusable-workflow calls", () => {
+  for (const indent of [2, 4]) {
+    assert.equal(guard(repo({ ".github/workflows/deploy.yml": WORKFLOW(indent, true) })).ok, true, `indent ${indent}`);
+    const r = guard(repo({ ".github/workflows/deploy.yml": WORKFLOW(indent, false) }));
+    assert.equal(r.ok, false, `indent ${indent}`);
+    assert.match(r.out, /job-timeout: \.github\/workflows\/deploy\.yml: job\(s\) without timeout-minutes: build$/m);
+  }
+});
+
+const INFRA = { "infra/Pulumi.yaml": "name: x\nruntime: nodejs\n", "infra/stack.test.ts": "" };
+
+test("infra-tests finds the infra task in a pre-submit file task", () => {
+  const gate = "#!/usr/bin/env bash\nmise run infra:check\n";
+  assert.equal(guard(repo({ ...INFRA, "mise-tasks/pre-submit": gate })).ok, true);
+  const included = { ...INFRA, "mise.toml": '[task_config]\nincludes = ["tasks"]\n', "tasks/pre-submit": gate };
+  assert.equal(guard(repo(included)).ok, true);
+  const r = guard(repo({ ...INFRA, "mise-tasks/pre-submit": "#!/usr/bin/env bash\nmise run test\n" }));
+  assert.equal(r.ok, false);
+  assert.match(r.out, /infra-tests: mise\.toml: pre-submit does not run an infra task/);
+});
+
+test("infra-tests accepts Go and Python Pulumi tests", () => {
+  const gate = { "mise.toml": '[tasks.pre-submit]\nrun = "mise run infra:test"\n' };
+  assert.equal(guard(repo({ ...gate, "infra/Pulumi.yaml": "", "infra/main_test.go": "" })).ok, true);
+  assert.equal(guard(repo({ ...gate, "infra/Pulumi.yaml": "", "infra/test_stack.py": "" })).ok, true);
+  assert.match(guard(repo({ ...gate, "infra/Pulumi.yaml": "" })).out, /infra-tests: infra\/: no tests/);
+});
+
+test("security-headers does not count frame-ancestors * as refusing framing", async () => {
+  const http = await import("node:http");
+  const headers = {
+    "strict-transport-security": "max-age=31536000",
+    "content-security-policy": "default-src 'self'; frame-ancestors *",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  };
+  const server = http.createServer((_, res) => res.writeHead(200, headers).end("ok"));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const script = path.join(ROOT, "tasks", "baseline", "security-headers");
+  const env = { ...process.env, usage_url: `http://localhost:${server.address().port}/` };
+  const { spawn } = await import("node:child_process");
+  const out = await new Promise((resolve) => {
+    const p = spawn(process.execPath, [script], { env });
+    let text = "";
+    p.stdout.on("data", (d) => (text += d));
+    p.stderr.on("data", (d) => (text += d));
+    p.on("close", (code) => resolve({ code, text }));
+  });
+  server.close();
+  assert.equal(out.code, 1);
+  assert.match(out.text, /^MISS framing refused/m);
+  assert.match(out.text, /^ok +Strict-Transport-Security/m);
+  assert.match(out.text, /^(ok|MISS) SPF record/m);
+});
+
+test("an allow entry for a file covers its file:line findings", () => {
+  const allow = JSON.stringify({ allow: { "focused-test": ["src/a.test.ts"] } });
+  assert.equal(guard(repo({ "src/a.test.ts": ONLY, ".config/guard.json": allow })).ok, true);
+  assert.equal(guard(repo({ "src/a.test.ts": ONLY, "src/b.test.ts": ONLY, ".config/guard.json": allow })).ok, false);
+});
