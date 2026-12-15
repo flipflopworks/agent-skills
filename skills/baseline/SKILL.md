@@ -2,9 +2,9 @@
 name: baseline
 description: >-
   The baseline every repository should meet: shared guardrail and site checks, infra tests against mocks, drift
-  checks, supply-chain settings, review notes, test budgets and agent rules. Use when creating a repository, when
-  asked to audit or harden one, when adding infra, a deploy, a publishing script or a CI workflow, or when a
-  `guard` or `security-headers` check fails.
+  checks, supply-chain settings, review notes, test and page weight budgets and agent rules. Use when creating a
+  repository, when asked to audit or harden one, when adding infra, a deploy, a publishing script, a CI workflow
+  or a web page, or when a `guard` or `security-headers` check fails.
 ---
 
 # Repository baseline
@@ -59,16 +59,24 @@ includes = [
 6. **Budgets in tests.** Where speed or memory matters, the test states the limit and fails past it
    ("longest gap 277 ms, want < 1261"), so a slowdown fails like a bug instead of being noticed later. Measure
    what users feel: time to first result, longest blocking gap, peak memory, bundle size.
-7. **Publishing scripts tested against a stand-in.** A script that uploads, tags or publishes runs in a test
+7. **Page weight budget.** A web app has a check, in `pre-submit` or the release check, that fails when a page's
+   first-load JavaScript passes its budget: the gzip size of the scripts the browser fetches before the first
+   interaction, for every public page and every signed-in screen. Trim before setting it: load analytics after
+   the page starts, or use the SDK's slim build with only the extensions in use; mark internal packages
+   `"sideEffects": false` so a barrel import does not drag schema libraries into the browser; split routes; prefer
+   native HTML (`<details>`) to heavy widgets. Then set the budget a little above the trimmed weight and raise it
+   only on purpose, in the commit that needs it. The ceiling is 365 KB per page (a 3 s load on a budget Android
+   phone); a heavier screen is skipped with its reason and a plan to trim in the agent notes.
+8. **Publishing scripts tested against a stand-in.** A script that uploads, tags or publishes runs in a test
    against a local stand-in for the service (a fake storage API, a temporary bare git remote) before it is
    trusted with the real one.
-8. **Deploy only reviewed code.** Anything the infra program bundles or uploads (function code, job code) is
+9. **Deploy only reviewed code.** Anything the infra program bundles or uploads (function code, job code) is
    built from a clean checkout of a reviewed ref (`origin/main` or `origin/release`), checked in code, so a dirty
    laptop tree cannot reach production.
-9. **Minimal GitHub Actions.** GitHub only deploys: no workflow on pushes to `main` or on pull requests, tests run
-   on the laptop or a cloud session (`release` skill). Every job has `timeout-minutes` of about twice its usual
-   time.
-10. **Agent rules by area.** When the agent notes pass a few hundred lines, split rules by area into
+10. **Minimal GitHub Actions.** GitHub only deploys: no workflow on pushes to `main` or on pull requests, tests
+    run on the laptop or a cloud session (`release` skill). Every job has `timeout-minutes` of about twice its
+    usual time.
+11. **Agent rules by area.** When the agent notes pass a few hundred lines, split rules by area into
     `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index, so an
     agent loads only what the task touches.
 
