@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: gws-login [gws auth login options...]
+
+Runs "gws auth login" and opens its sign-in URL in the Chrome profile signed in as the account, with the account
+as login_hint, then checks that gws signed in as that account. gws only prints the URL (on stderr); it neither
+opens a browser nor honors BROWSER.
+
+Account, first set wins: GWS_ACCOUNT, CHROME_PROFILE_ACCOUNT. Without one the URL opens in the default browser
+and no check is made.
+Pass -s/--services or --scopes: the interactive scope picker needs a terminal.
+GWS_LOGIN_OPENER overrides the opener (default: chrome-profile next to this script).
+CHROME_PROFILE_DIR and CHROME_PROFILE_DRY_RUN=1 pass through to chrome-profile.
+USAGE
+}
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+
+account="${GWS_ACCOUNT:-${CHROME_PROFILE_ACCOUNT:-}}"
+opener="${GWS_LOGIN_OPENER:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/chrome-profile}"
+hint=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$account")
+
+watch() {
+  local line url opened=""
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    if [[ -z "$opened" && "$line" =~ (https://accounts\.google\.com/[^[:space:]]+) ]]; then
+      url="${BASH_REMATCH[1]}"
+      [[ -z "$account" || "$url" == *login_hint=* ]] || url+="&login_hint=$hint"
+      CHROME_PROFILE_ACCOUNT="$account" bash "$opener" "$url" || true
+      opened=1
+    fi
+  done
+}
+
+{ gws auth login "$@" 2>&1 1>&3 3>&- | watch >&2; } 3>&1
+
+[[ -n "$account" ]] || exit 0
+user=$(gws auth status 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("user", ""))')
+if [[ "$(tr '[:upper:]' '[:lower:]' <<<"$user")" != "$(tr '[:upper:]' '[:lower:]' <<<"$account")" ]]; then
+  echo "gws-login: signed in as ${user:-nobody}, expected $account; run gws auth logout and try again" >&2
+  exit 1
+fi

@@ -9,6 +9,7 @@ repository's own config and docs, not here.
 |---|---|
 | [mise](skills/mise/SKILL.md) | Exact tool pins, lockfile, tasks, environments, coding-agent setup, `[skills]`, CI |
 | [gcloud](skills/gcloud/SKILL.md) | Per-repo account and project, identity checks, CLI vs ADC, impersonation, headless limits |
+| [gws](skills/gws/SKILL.md) | Google Workspace CLI: one config dir per account, identity checks, sign-in in the right Chrome profile |
 | [posthog](skills/posthog/SKILL.md) | Pinning the project, read-only access, HogQL patterns, event and property definitions |
 | [baseline](skills/baseline/SKILL.md) | What every repository should meet: guardrails, infra tests and drift, supply chain, headers, budgets |
 | [release](skills/release/SKILL.md) | Push local main and release, each behind security checks; uses the shared tasks below |
