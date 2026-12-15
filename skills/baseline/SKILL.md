@@ -29,7 +29,10 @@ includes = [
   look like credentials (`.env`, `*.pem`, `*.key`, `*-adminsdk-*.json`, `gha-creds-*.json`...), a pnpm
   `minimumReleaseAge` under 1440 minutes, a releasing repository without `.config/security-review.md`, workflow
   jobs without `timeout-minutes`, and, when `infra/Pulumi.yaml` exists, infra without tests, a `pre-submit` that
-  runs no `infra` task, and a releasing repository without `infraDrift`. Run it in `pre-submit`. A deliberate
+  runs no `infra` task, and a releasing repository without `infraDrift`. It also fails on a `[skills.*]` entry of
+  `mise.toml` that `mise.lock` does not hold at the same source, path and ref (`mise install --locked` refuses the
+  whole install then; run `mise lock`), and on a `.claude/hooks/mise-cloud.sh` that is not a verbatim copy of
+  `lib/cloud/mise-cloud.sh` at the pinned ref. Run it in `pre-submit`. A deliberate
   exception goes in `.config/guard.json` as `{"allow": {"<rule>": ["<path or prefix>"]}}`, with the reason in the
   agent notes.
 - `mise run security-headers -- <url>`: fetches the live site and checks HSTS (a year or more), a

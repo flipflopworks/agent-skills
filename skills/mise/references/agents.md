@@ -55,6 +55,8 @@ fi
   developer machine the hook only links skills and loads the environment.
 - Cloud machines need mise itself installed by the environment's setup script before the hook runs.
 - Drop the `mise skills sync` line if the repository declares no `[skills]`.
+- A fuller version that also installs mise when missing and runs `mise run release-setup` and `mise run setup` is
+  `lib/cloud/mise-cloud.sh` in this repository; copy it verbatim and the baseline `guard` keeps the copy current.
 
 ## Trust
 

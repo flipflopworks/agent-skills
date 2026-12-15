@@ -60,6 +60,10 @@ setup.
 `tasks/baseline/` holds `guard` (repository guardrails for `pre-submit`) and `security-headers` (a live site's
 headers and mail records); the [baseline skill](skills/baseline/SKILL.md) explains them.
 
+`lib/cloud/mise-cloud.sh` is a Claude Code SessionStart hook: mise skills and `hook-env` everywhere, and in cloud
+sessions trust, `mise install`, `mise run release-setup` and `mise run setup`. Repositories copy it verbatim to
+`.claude/hooks/mise-cloud.sh` from the ref they pin, and `guard` fails when the copy drifts.
+
 ```toml
 [task_config]
 includes = [

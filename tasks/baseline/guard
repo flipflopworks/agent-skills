@@ -89,6 +89,38 @@ if (fs.existsSync("infra/Pulumi.yaml")) {
   }
 }
 
+// Each [skills.<name>] table of mise.toml as {key: value}, and each [[skills.<name>]] entry of mise.lock.
+function skillTables(text, header) {
+  const out = [];
+  for (const m of text.matchAll(header)) {
+    const body = text.slice(m.index + m[0].length).split(/^\[/m)[0];
+    const keys = Object.fromEntries([...body.matchAll(/^(\w+)\s*=\s*"([^"]*)"/gm)].map((k) => [k[1], k[2]]));
+    out.push({ name: m[1], keys });
+  }
+  return out;
+}
+
+if (fs.existsSync("mise.toml") && fs.existsSync("mise.lock")) {
+  const declared = skillTables(fs.readFileSync("mise.toml", "utf8"), /^\[skills\.([\w-]+)\]\s*$/gm);
+  const locked = skillTables(fs.readFileSync("mise.lock", "utf8"), /^\[\[skills\.([\w-]+)\]\]\s*$/gm);
+  for (const { name, keys } of declared) {
+    const want = Object.entries(keys).filter(([k]) => ["source", "path", "ref", "version"].includes(k));
+    const match = locked.some((l) => l.name === name && want.every(([k, v]) => l.keys[k] === v));
+    if (!match) {
+      const what = locked.some((l) => l.name === name) ? "is locked at another source, path or ref" : "is not locked";
+      report("mise-lock", "mise.lock", `skill ${name} ${what}: run mise lock (mise install --locked refuses it)`);
+    }
+  }
+}
+
+const HOOK = ".claude/hooks/mise-cloud.sh";
+const sharedHook = path.join(import.meta.dirname, "..", "..", "lib", "cloud", "mise-cloud.sh");
+if (fs.existsSync(HOOK) && fs.existsSync(sharedHook) && fs.realpathSync(HOOK) !== fs.realpathSync(sharedHook)) {
+  if (fs.readFileSync(HOOK, "utf8") !== fs.readFileSync(sharedHook, "utf8")) {
+    report("cloud-hook", HOOK, "differs from agent-skills lib/cloud/mise-cloud.sh at the pinned ref: copy it over");
+  }
+}
+
 for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
   const text = fs.readFileSync(f, "utf8");
   const jobs = (text.match(/^ {4}runs-on:/gm) ?? []).length;
