@@ -25,8 +25,11 @@ includes = [
 ]
 ```
 
-- `mise run guard`: fails on focused or skipped tests left in (`.only`, `.skip`, `fit`, `xit`, `xtest`) in
-  JavaScript and TypeScript test files, tracked files that look like credentials (`.env`, `*.pem`, `*.key`,
+- `mise run guard`: fails on focused or skipped tests left in (`.only`, `.skip`, `.fixme`, `fit`, `xit`, `xtest`)
+  in JavaScript and TypeScript test files, Go `t.Skip` with no environment condition just above it, `"test"`
+  scripts that test nothing (`true`, `exit 0`, npm's `echo` default), test files, runner configs or `pre-submit`
+  that read `CI`, a `pre-submit` that does not set `GATE=1` or lists its steps in `depends`, a rules file
+  (`*.rules`) without a `rulesTest` in `.config/release.json` that `pre-submit` runs, tracked files that look like credentials (`.env`, `*.pem`, `*.key`,
   `*-adminsdk-*.json`, `gha-creds-*.json`...), a pnpm project whose `minimumReleaseAge` is under 1440 minutes,
   a releasing repository without `.config/security-review.md`, workflow jobs without `timeout-minutes`, and, when
   `infra/Pulumi.yaml` exists, infra without tests, a `pre-submit` that runs no `infra` task, and a releasing
@@ -41,8 +44,9 @@ includes = [
   Python. Its fixed names (`pre-submit`, `infra/`, `.config/release.json`) are the ones the release tasks use.
   Each constant names its source in the script.
 - One mechanism for exceptions: a path the repository deliberately keeps goes in `.config/guard.json` as
-  `{"allow": {"<rule>": ["<path or prefix>"]}}` (rules: `secret-file`, `focused-test`, `release-age`,
-  `review-notes`, `infra-tests`, `infra-drift`, `mise-lock`, `cloud-hook`, `job-timeout`), with the reason in the
+  `{"allow": {"<rule>": ["<path or prefix>"]}}` (rules: `secret-file`, `focused-test`, `ci-env`,
+  `test-placeholder`, `gate-env`, `rules-test`, `release-age`, `review-notes`, `infra-tests`, `infra-drift`,
+  `mise-lock`, `cloud-hook`, `job-timeout`), with the reason in the
   agent notes. The repository's own values (budgets, URLs, task names) stay in its own config and tasks.
 - `mise run security-headers -- <url>`: fetches the live site and checks HSTS (a year or more, the preload
   list's minimum), a Content-Security-Policy, framing refused (`frame-ancestors *` does not count), `nosniff`, a
@@ -98,6 +102,14 @@ includes = [
     area into `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index.
     Give each rule file a `paths` field so it loads only when the task touches those files; without one it loads
     every session.
+12. **The gate.** `pre-submit` runs every test tier the repository has and sets `GATE=1` (`env = { GATE = "1" }`,
+    steps in `run`: `mise run a ::: b` keeps them parallel; a task's env does not reach its `depends`). Tests read
+    `GATE`, never `CI`, which nothing sets on a laptop or in a cloud session. Under `GATE=1`: Playwright retries once
+    with `failOnFlakyTests`, keeps traces on failure and sets `forbidOnly`; a test that needs a missing capability
+    (browser, Java, emulator) fails instead of skipping. Outside it, a skip prints its reason. `setup` installs
+    everything the gate needs, Playwright's browser included. Every rules file has an emulator test with an allow
+    and a deny case per path ([rules unit tests](https://firebase.google.com/docs/rules/unit-tests)). E2E is
+    hermetic: third parties stubbed, unmatched requests aborted. Full standard: metarepo `docs/testing.md`.
 
 ## Auditing a repository
 

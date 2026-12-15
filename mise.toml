@@ -17,4 +17,5 @@ run = "node --test tests/"
 
 [tasks."pre-submit"]
 description = "Run everything that must pass before a push"
-depends = ["test", "guard"]
+env = { GATE = "1" }
+run = [{ task = "test" }, { task = "guard" }]

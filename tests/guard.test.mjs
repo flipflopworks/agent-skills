@@ -116,7 +116,7 @@ test("release-age honours an allow entry in .config/guard.json", () => {
 const ONLY = `describe${".only"}('x', () => {});\n`;
 
 test("focused-test reads JavaScript and TypeScript test files only", () => {
-  assert.equal(guard(repo({ "tests/fixture.md": ONLY, "tool_test.go": "t.Skip()\n" })).ok, true);
+  assert.equal(guard(repo({ "tests/fixture.md": ONLY, "tool.go": "t.Skip()\n" })).ok, true);
   const names = ["tests/a.mjs", "src/a.test.ts", "web/a.spec.tsx", "src/__tests__/a.js", "a_test.mjs", "test-a.js"];
   for (const name of names) {
     const r = guard(repo({ [name]: ONLY }));
@@ -155,17 +155,17 @@ test("job-timeout finds jobs at any indentation and skips reusable-workflow call
 const INFRA = { "infra/Pulumi.yaml": "name: x\nruntime: nodejs\n", "infra/stack.test.ts": "" };
 
 test("infra-tests finds the infra task in a pre-submit file task", () => {
-  const gate = "#!/usr/bin/env bash\nmise run infra:check\n";
+  const gate = "#!/usr/bin/env bash\nexport GATE=1\nmise run infra:check\n";
   assert.equal(guard(repo({ ...INFRA, "mise-tasks/pre-submit": gate })).ok, true);
   const included = { ...INFRA, "mise.toml": '[task_config]\nincludes = ["tasks"]\n', "tasks/pre-submit": gate };
   assert.equal(guard(repo(included)).ok, true);
-  const r = guard(repo({ ...INFRA, "mise-tasks/pre-submit": "#!/usr/bin/env bash\nmise run test\n" }));
+  const r = guard(repo({ ...INFRA, "mise-tasks/pre-submit": "#!/usr/bin/env bash\nexport GATE=1\nmise run test\n" }));
   assert.equal(r.ok, false);
   assert.match(r.out, /infra-tests: mise\.toml: pre-submit does not run an infra task/);
 });
 
 test("infra-tests accepts Go and Python Pulumi tests", () => {
-  const gate = { "mise.toml": '[tasks.pre-submit]\nrun = "mise run infra:test"\n' };
+  const gate = { "mise.toml": '[tasks.pre-submit]\nenv = { GATE = "1" }\nrun = "mise run infra:test"\n' };
   assert.equal(guard(repo({ ...gate, "infra/Pulumi.yaml": "", "infra/main_test.go": "" })).ok, true);
   assert.equal(guard(repo({ ...gate, "infra/Pulumi.yaml": "", "infra/test_stack.py": "" })).ok, true);
   assert.match(guard(repo({ ...gate, "infra/Pulumi.yaml": "" })).out, /infra-tests: infra\/: no tests/);
@@ -202,4 +202,75 @@ test("an allow entry for a file covers its file:line findings", () => {
   const allow = JSON.stringify({ allow: { "focused-test": ["src/a.test.ts"] } });
   assert.equal(guard(repo({ "src/a.test.ts": ONLY, ".config/guard.json": allow })).ok, true);
   assert.equal(guard(repo({ "src/a.test.ts": ONLY, "src/b.test.ts": ONLY, ".config/guard.json": allow })).ok, false);
+});
+
+const GATE_TOML = (body) => `[tasks.pre-submit]\n${body}\n`;
+
+test("gate-env wants GATE=1 on pre-submit, with its steps in run", () => {
+  assert.equal(guard(repo({ "mise.toml": GATE_TOML('env = { GATE = "1" }\nrun = "mise run a ::: b"') })).ok, true);
+  const unset = guard(repo({ "mise.toml": GATE_TOML('run = [{ task = "a" }]') }));
+  assert.match(unset.out, /gate-env: pre-submit: does not set GATE=1/);
+  const depends = guard(repo({ "mise.toml": GATE_TOML('env = { GATE = "1" }\ndepends = ["a"]') }));
+  assert.match(depends.out, /gate-env: pre-submit: lists its steps in depends/);
+  assert.equal(guard(repo({ "README.md": "no mise\n" })).ok, true);
+});
+
+test("ci-env flags CI in test files, runner configs and pre-submit, not elsewhere", () => {
+  // Built from parts, so the guard does not flag this file.
+  const NAME = "C" + "I";
+  const ok = GATE_TOML('env = { GATE = "1" }\nrun = "true"');
+  for (const [name, text] of [
+    ["playwright.config.ts", `export default { retries: process.env.${NAME} ? 1 : 0 };\n`],
+    ["e2e/a.spec.ts", `if (process.env['${NAME}']) {}\n`],
+  ]) {
+    const r = guard(repo({ "mise.toml": ok, [name]: text }));
+    assert.match(r.out, new RegExp(`ci-env: ${name.replace(".", "\\.")}:1`));
+  }
+  const inGate = guard(repo({ "mise.toml": GATE_TOML(`env = { GATE = "1" }\nrun = '[ -n "\${${NAME}:-}" ] && x'`) }));
+  assert.match(inGate.out, /ci-env: pre-submit/);
+  const setup = `${ok}\n[tasks.setup]\nrun = 'if [ -z "\${${NAME}:-}" ]; then x; fi'\n`;
+  const elsewhere = { "mise.toml": setup, "scripts/a.mjs": `process.env.${NAME};\n` };
+  assert.equal(guard(repo(elsewhere)).ok, true);
+  assert.equal(guard(repo({ "mise.toml": ok, "e2e/a.spec.ts": `process.env.${NAME}_TOKEN; process.env.GATE;\n` })).ok, true);
+});
+
+test("focused-test catches fixme, and Go skips with no environment condition", () => {
+  const fixme = guard(repo({ "e2e/a.spec.ts": `test.${"fixme"}('x', () => {});\n` }));
+  assert.match(fixme.out, /focused-test: e2e\/a\.spec\.ts:1/);
+  const bare = guard(repo({ "a_test.go": "func TestA(t *testing.T) {\n\tt.Skip(\"later\")\n}\n" }));
+  assert.match(bare.out, /focused-test: a_test\.go:2: a skip with no environment condition/);
+  const gated = 'func TestA(t *testing.T) {\n\tif os.Getenv("DATA") == "" {\n\t\tt.Skip("DATA not set")\n\t}\n}\n';
+  assert.equal(guard(repo({ "a_test.go": gated })).ok, true);
+  const short = "func TestA(t *testing.T) {\n\tif testing.Short() {\n\t\tt.SkipNow()\n\t}\n}\n";
+  assert.equal(guard(repo({ "a_test.go": short })).ok, true);
+});
+
+test("test-placeholder flags test scripts that test nothing", () => {
+  for (const script of ["true", "exit 0", 'echo "Error: no test specified" && exit 1']) {
+    const r = guard(repo({ "cli/package.json": JSON.stringify({ scripts: { test: script } }) }));
+    assert.match(r.out, /test-placeholder: cli\/package\.json/, script);
+  }
+  assert.equal(guard(repo({ "package.json": JSON.stringify({ scripts: { test: "vitest run" } }) })).ok, true);
+  assert.equal(guard(repo({ "package.json": JSON.stringify({ name: "x" }) })).ok, true);
+});
+
+test("rules-test wants a rulesTest that pre-submit runs, for any rules file", () => {
+  const rules = "rules_version = '2';\n";
+  const none = guard(repo({ "infra/firestore.rules": rules }));
+  assert.match(none.out, /rules-test: infra\/firestore\.rules: no emulator test/);
+  const release = JSON.stringify({ rulesTest: "test:rules" });
+  const outside = guard(repo({
+    "firestore.rules": rules,
+    ".config/release.json": release,
+    ".config/security-review.md": "x\n",
+    "mise.toml": GATE_TOML('env = { GATE = "1" }\nrun = "mise run check"'),
+  }));
+  assert.match(outside.out, /rules-test: firestore\.rules: test:rules is not run by pre-submit/);
+  const wired = guard(repo({
+    "firestore.rules": rules,
+    ".config/release.json": release,
+    ".config/security-review.md": "x\n",
+    "mise.toml": GATE_TOML('env = { GATE = "1" }\nrun = "mise run check ::: test:rules"'),
+  }));
+  assert.equal(wired.ok, true, wired.out);
 });

@@ -18,7 +18,22 @@ const JS_SOURCE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /(^|\/)(tests?|e2e|__tests__)\/|(^|\/)test(-[^/]*)?\.[cm]?[jt]sx?$|[._-](test|spec)\.[cm]?[jt]sx?$/;
 // Jest, Vitest, Mocha and node:test: describe/it/test/context .only and .skip; Jest's aliases fit, fdescribe, xit,
 // xtest and xdescribe (https://jestjs.io/docs/api).
-const FOCUS = /\b(describe|it|test|context)\.(only|skip)\s*\(|\b(fdescribe|fit|xdescribe|xit|xtest)\s*\(\s*["'`]/;
+// Playwright's test.fixme and describe.fixme skip as well (https://playwright.dev/docs/api/class-test#test-fixme).
+const FOCUS = /\b(describe|it|test|context)\.(only|skip|fixme)\s*\(|\b(fdescribe|fit|xdescribe|xit|xtest)\s*\(\s*["'`]/;
+// A Go test may skip only behind an environment condition (os.Getenv, os.LookupEnv, testing.Short) a few lines up,
+// the way opt-in tests that need local data do (https://pkg.go.dev/testing#T.Skip).
+const GO_SKIP = /\bt\.(Skip|Skipf|SkipNow)\(/;
+const GO_SKIP_CONDITION = /\bos\.(Getenv|LookupEnv)\(|\btesting\.Short\(\)/;
+const GO_SKIP_LOOKBACK = 3;
+// Test runner configs: they decide retries, traces and forbidOnly, so they must read GATE, not CI.
+const TEST_CONFIG = /(^|\/)(playwright|vitest|jest)\.config\.[cm]?[jt]s$/;
+// CI is set by GitHub Actions, which runs no tests here, and by nothing on a laptop or in a cloud session: behaviour
+// keyed on it never runs. The gate sets GATE=1 instead (metarepo docs/testing.md, standard item 3).
+const CI_READ = /\bprocess\.env\.CI\b|\bprocess\.env\[["']CI["']\]|\$\{?CI\b(?!_)/;
+// Placeholder test scripts that pass without testing anything, the npm init default included.
+const TEST_PLACEHOLDER = /^(true|:|exit 0|echo\b.*)$/;
+// Firebase security rules files (firestore.rules, storage.rules, database rules written as *.rules).
+const RULES_FILE = /(^|\/)[\w.-]+\.rules$/;
 // Credential files by the names their tools give them: dotenv files (https://github.com/motdotla/dotenv: "do not
 // commit your .env file"), private keys and keystores, Firebase Admin SDK and Google service account keys, the
 // credentials file google-github-actions/auth writes (gha-creds-*.json) and SSH keys. Example files are fine.
@@ -64,11 +79,30 @@ for (const f of files) {
   if (!SECRET_FILE_OK.test(base) && SECRET_FILE.some((re) => re.test(base))) {
     report("secret-file", f, "looks like a credential or environment file; keep it out of git");
   }
-  if (JS_SOURCE.test(f) && TEST_FILE.test(f) && !f.includes("node_modules/")) {
+  if (f.includes("node_modules/")) continue;
+  if (JS_SOURCE.test(f) && (TEST_FILE.test(f) || TEST_CONFIG.test(f))) {
     const lines = fs.readFileSync(f, "utf8").split("\n");
     lines.forEach((line, i) => {
-      if (FOCUS.test(line)) report("focused-test", `${f}:${i + 1}`, "a focused or skipped test is left in");
+      if (TEST_FILE.test(f) && FOCUS.test(line)) {
+        report("focused-test", `${f}:${i + 1}`, "a focused or skipped test is left in");
+      }
+      if (CI_READ.test(line)) report("ci-env", `${f}:${i + 1}`, "reads CI, which nothing sets here: read GATE");
     });
+  }
+  if (f.endsWith("_test.go")) {
+    const lines = fs.readFileSync(f, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      const before = lines.slice(Math.max(0, i - GO_SKIP_LOOKBACK), i).join("\n");
+      if (GO_SKIP.test(line) && !GO_SKIP_CONDITION.test(before)) {
+        report("focused-test", `${f}:${i + 1}`, "a skip with no environment condition above it");
+      }
+    });
+  }
+  if (base === "package.json") {
+    const test = readJson(f)?.scripts?.test;
+    if (typeof test === "string" && TEST_PLACEHOLDER.test(test.trim())) {
+      report("test-placeholder", f, `the test script is "${test}": test the package, or remove the script`);
+    }
   }
 }
 
@@ -131,6 +165,36 @@ if (fs.existsSync("infra/Pulumi.yaml")) {
   }
   if (release && release.release !== false && !release.infraDrift) {
     report("infra-drift", ".config/release.json", 'no "infraDrift": the release cannot tell when the cloud drifted');
+  }
+}
+
+// The gate runs with GATE=1 so tests can tell it from a quick local run (retries, traces, forbidOnly, failing on a
+// missing browser instead of skipping). A task's env reaches the steps in its `run`, not its `depends`.
+{
+  const toml = fs.existsSync("mise.toml") ? fs.readFileSync("mise.toml", "utf8") : "";
+  const table = toml.match(/^\[tasks\.(?:"pre-submit"|pre-submit)\][ \t]*\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1];
+  const text = preSubmitText();
+  if (text) {
+    const setsGate = /\bGATE\s*=\s*["']?1\b/.test(text);
+    if (!setsGate) report("gate-env", "pre-submit", 'does not set GATE=1: add env = { GATE = "1" } to the task');
+    if (table && /^depends\s*=/m.test(table)) {
+      report("gate-env", "pre-submit", "lists its steps in depends, which do not get the task's env: run them (`mise run a ::: b` keeps them parallel)");
+    }
+    text.split("\n").forEach((line) => {
+      if (CI_READ.test(line)) report("ci-env", "pre-submit", `reads CI, which nothing sets here: ${line.trim()}`);
+    });
+  }
+}
+
+// Every rules file has an emulator test, named to the release tasks as rulesTest and run by the gate
+// (https://firebase.google.com/docs/rules/unit-tests).
+const rulesFiles = files.filter((f) => RULES_FILE.test(f) && !f.includes("node_modules/"));
+if (rulesFiles.length) {
+  const rulesTest = release?.rulesTest;
+  if (!rulesTest) {
+    report("rules-test", rulesFiles[0], 'no emulator test: set "rulesTest" in .config/release.json to its task');
+  } else if (!new RegExp(`["'\`\\s]${rulesTest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`\\s]`).test(preSubmitText())) {
+    report("rules-test", rulesFiles[0], `${rulesTest} is not run by pre-submit`);
   }
 }
 

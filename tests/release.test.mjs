@@ -235,11 +235,11 @@ test("guard wants infra tests in pre-submit and a drift check when a releasing r
   assert.match(bare.stderr, /^infra-drift: /m);
 
   fs.writeFileSync(path.join(work, "infra", "stack.test.ts"), 'test("a", () => {});\n');
-  fs.writeFileSync(path.join(work, "mise.toml"), '[tasks.pre-submit]\ndepends = ["check"]\n');
+  fs.writeFileSync(path.join(work, "mise.toml"), '[tasks.pre-submit]\nenv = { GATE = "1" }\nrun = "mise run check"\n');
   git(work, "add", ".");
   assert.match(run().stderr, /^infra-tests: mise\.toml: pre-submit does not run/m);
 
-  fs.writeFileSync(path.join(work, "mise.toml"), '[tasks.pre-submit]\ndepends = ["check", "infra:check"]\n');
+  fs.writeFileSync(path.join(work, "mise.toml"), '[tasks.pre-submit]\nenv = { GATE = "1" }\nrun = "mise run check ::: infra:check"\n');
   fs.writeFileSync(path.join(work, ".config", "release.json"), '{"infraDrift": "infra:drift"}');
   git(work, "add", ".");
   const good = run();
