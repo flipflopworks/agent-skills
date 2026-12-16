@@ -110,6 +110,14 @@ includes = [
     everything the gate needs, Playwright's browser included. Every rules file has an emulator test with an allow
     and a deny case per path ([rules unit tests](https://firebase.google.com/docs/rules/unit-tests)). E2E is
     hermetic: third parties stubbed, unmatched requests aborted. Full standard: metarepo `docs/testing.md`.
+13. **Secrets in Secret Manager only.** Every secret value (API key, token, password, signing or webhook secret)
+    lives in GCP Secret Manager in the product's project: none in the repo (not even encrypted), in GitHub Actions
+    `secrets`, in Pulumi config (`secure:`) or in an agent environment. Pulumi declares the secret and a placeholder
+    version and ignores later changes; code and functions read it at runtime. CI reaches Google with Workload
+    Identity Federation, never a key file. Public identifiers (PostHog project key, Firebase web config) go in
+    GitHub `vars`. Pulumi state sits in the product's own GCS bucket with a Cloud KMS secrets provider
+    (`backend.url: gs://...`, `secretsprovider: gcpkms://...`), not Pulumi Cloud: no Pulumi token anywhere.
+    Runbook: metarepo `docs/infra-state.md`.
 
 ## Auditing a repository
 
