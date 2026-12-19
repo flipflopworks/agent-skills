@@ -266,6 +266,36 @@ for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f
   if (missing.length) report("job-timeout", f, `job(s) without timeout-minutes: ${missing.join(", ")}`);
 }
 
+// The shared workflow shape (baseline item 10): GitHub holds no secrets, only vars; deploy.yml is named deploy, runs
+// on pushes to release and by hand, in one concurrency group named deploy.
+for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
+  const text = fs.readFileSync(f, "utf8");
+  const used = [...text.matchAll(/\$\{\{\s*secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
+  const secrets = [...new Set(used)].filter((s) => s !== "GITHUB_TOKEN");
+  if (secrets.length) {
+    report("workflow-secrets", f, `reads GitHub secrets (${secrets.join(", ")}): use vars or Secret Manager`);
+  }
+  if (!/^\.github\/workflows\/deploy\.ya?ml$/.test(f)) continue;
+  const missing = [
+    [/^name:\s*deploy\s*$/m, "name: deploy"],
+    [/^\s+branches:\s*\[\s*release\s*\]\s*$/m, "push to branches: [release]"],
+    [/^\s+workflow_dispatch:?\s*$/m, "workflow_dispatch"],
+    [/^concurrency:\s*\n\s+group:\s*deploy\s*\n\s+cancel-in-progress:\s*false\s*$/m, "concurrency group deploy"],
+  ].filter(([re]) => !re.test(text)).map(([, what]) => what);
+  if (missing.length) report("deploy-shape", f, `missing the shared deploy shape: ${missing.join(", ")}`);
+}
+
+// Quiet Dependabot (baseline item 15): monthly version updates and one grouped security pull request per ecosystem.
+for (const f of files.filter((f) => /^\.github\/dependabot\.ya?ml$/.test(f))) {
+  const text = fs.readFileSync(f, "utf8");
+  const intervals = [...text.matchAll(/\binterval:\s*["']?(\w+)/g)].map((m) => m[1]);
+  const notMonthly = [...new Set(intervals.filter((i) => i !== "monthly"))];
+  if (notMonthly.length) report("dependabot", f, `interval ${notMonthly.join(", ")}: use monthly`);
+  const ecosystems = (text.match(/^\s*- package-ecosystem:/gm) ?? []).length;
+  const security = (text.match(/^\s*applies-to:\s*security-updates\s*$/gm) ?? []).length;
+  if (security < ecosystems) report("dependabot", f, `${ecosystems - security} ecosystem(s) without a security group`);
+}
+
 if (problems.length) {
   console.error(problems.join("\n"));
   console.error(`\nguard: ${problems.length} problem(s). Fix them, or list a deliberate exception in`);

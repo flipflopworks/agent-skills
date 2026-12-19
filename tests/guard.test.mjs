@@ -145,11 +145,40 @@ const WORKFLOW = (indent, timeout) => {
 
 test("job-timeout finds jobs at any indentation and skips reusable-workflow calls", () => {
   for (const indent of [2, 4]) {
-    assert.equal(guard(repo({ ".github/workflows/deploy.yml": WORKFLOW(indent, true) })).ok, true, `indent ${indent}`);
-    const r = guard(repo({ ".github/workflows/deploy.yml": WORKFLOW(indent, false) }));
+    assert.equal(guard(repo({ ".github/workflows/build.yml": WORKFLOW(indent, true) })).ok, true, `indent ${indent}`);
+    const r = guard(repo({ ".github/workflows/build.yml": WORKFLOW(indent, false) }));
     assert.equal(r.ok, false, `indent ${indent}`);
-    assert.match(r.out, /job-timeout: \.github\/workflows\/deploy\.yml: job\(s\) without timeout-minutes: build$/m);
+    assert.match(r.out, /job-timeout: \.github\/workflows\/build\.yml: job\(s\) without timeout-minutes: build$/m);
   }
+});
+
+const DEPLOY = (name, key) =>
+  `name: ${name}\non:\n  push:\n    branches: [release]\n  workflow_dispatch:\n` +
+  `concurrency:\n  group: deploy\n  cancel-in-progress: false\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n` +
+  `    timeout-minutes: 10\n    steps:\n      - run: deploy\n        env:\n          KEY: \${{ ${key} }}\n`;
+
+test("workflow shape: deploy.yml shared shape, no GitHub secrets", () => {
+  assert.equal(guard(repo({ ".github/workflows/deploy.yml": DEPLOY("deploy", "vars.POSTHOG_KEY") })).ok, true);
+  const r = guard(repo({ ".github/workflows/deploy.yml": DEPLOY("Deploy to Hosting", "secrets.POSTHOG_KEY") }));
+  assert.match(r.out, /workflow-secrets: .*reads GitHub secrets \(POSTHOG_KEY\)/);
+  assert.match(r.out, /deploy-shape: .*missing the shared deploy shape: name: deploy$/m);
+  assert.equal(guard(repo({ ".github/workflows/deploy.yml": DEPLOY("deploy", "secrets.GITHUB_TOKEN") })).ok, true);
+});
+
+const DEPENDABOT = (interval, security) =>
+  "version: 2\nupdates:\n" +
+  ["npm", "github-actions"].map((e) => `  - package-ecosystem: ${e}\n    directory: /\n    schedule:\n` +
+    `      interval: ${interval}\n    groups:\n` +
+    (security ? "      security:\n        applies-to: security-updates\n        patterns: [\"*\"]\n" : "") +
+    "      all:\n        patterns: [\"*\"]\n").join("");
+
+test("dependabot: monthly, with a security group per ecosystem", () => {
+  assert.equal(guard(repo({ ".github/dependabot.yml": DEPENDABOT("monthly", true) })).ok, true);
+  const r = guard(repo({ ".github/dependabot.yml": DEPENDABOT("weekly", false) }));
+  assert.match(r.out, /dependabot: .*interval weekly: use monthly/);
+  assert.match(r.out, /dependabot: .*2 ecosystem\(s\) without a security group/);
+  const inline = DEPENDABOT("monthly", true).replace("schedule:\n      interval: monthly", "schedule: { interval: weekly }");
+  assert.match(guard(repo({ ".github/dependabot.yml": inline })).out, /interval weekly: use monthly/);
 });
 
 const INFRA = { "infra/Pulumi.yaml": "name: x\nruntime: nodejs\n", "infra/stack.test.ts": "" };
