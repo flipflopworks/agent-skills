@@ -96,7 +96,20 @@ includes = [
    laptop tree cannot reach production.
 10. **Minimal GitHub Actions.** GitHub only deploys: no workflow on pushes to `main` or on pull requests, tests
     run on the laptop or a cloud session (`release` skill). Every job has `timeout-minutes` of about twice its
-    usual time; without it a hung job runs until GitHub's 360-minute default.
+    usual time; without it a hung job runs until GitHub's 360-minute default. Every product's workflows share one
+    shape, so a reader of one can read them all:
+    - `deploy.yml`, named `deploy`: on push to `release` plus `workflow_dispatch` (redeploys the tip), jobs gated
+      on `refs/heads/release`, one `concurrency` group `deploy` without cancelling, no caches. A build job with no
+      Google token scans (`mise run scan "$BEFORE"`), installs and builds, and uploads an artifact; the deploy job,
+      in the `production` environment with `id-token: write`, downloads it, installs only the deploy CLI (from
+      `mise.lock`, no install scripts), authenticates, deploys and smoke-tests with retries. Anything the deploy
+      CLI would otherwise learn by loading dependency code (a Firebase functions manifest, `functions.yaml`) is
+      written in the build job. Top comment: what triggers it, that it runs no tests, and which job holds the token.
+    - `infra.yml`, named `infra`: the escape hatch for when the laptop is away. `workflow_dispatch` only, run by the
+      owner on `release`, one job in the `infra` environment: plugins installed before any credential, preview,
+      then up of that plan; a plan that deletes or replaces stops unless started with `allow-replace`.
+    - GitHub holds no secrets, only `vars` with the same names everywhere: `GCP_PROJECT_ID`,
+      `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `POSTHOG_KEY`, `POSTHOG_HOST`.
 11. **Agent rules by area.** When the agent notes pass about 200 lines (Claude Code's target for a `CLAUDE.md`;
     longer files cost context and adherence, [memory docs](https://code.claude.com/docs/en/memory)), split rules by
     area into `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index.
@@ -118,6 +131,15 @@ includes = [
     GitHub `vars`. Pulumi state sits in the product's own GCS bucket with a Cloud KMS secrets provider
     (`backend.url: gs://...`, `secretsprovider: gcpkms://...`), not Pulumi Cloud: no Pulumi token anywhere.
     Runbook: metarepo `docs/infra-state.md`.
+14. **A folder and a protected project per product.** The product's infra program declares its own Google Cloud
+    folder (`deletionProtection: true`) and creates or imports its projects in it (`folderId`, `deletionPolicy:
+    PREVENT`, `protect`), so moving or deleting a product is a reviewed change in its own repository. Org-wide
+    policies (no service account keys, uniform and non-public buckets, no default network) live in the shared
+    infra; a product that needs an exception asks for a folder-level one there, with the reason. Every project
+    that a workflow names as its quota project enables the APIs the run calls (Cloud KMS for the state key).
+15. **Quiet Dependabot.** Version updates `monthly`, grouped (minor and patch together, or by family), with a
+    `cooldown` of a day; a `security` group with `applies-to: security-updates` and `patterns: ["*"]` in every
+    ecosystem, so security fixes arrive as one pull request. Each run costs Actions minutes.
 
 ## Auditing a repository
 
