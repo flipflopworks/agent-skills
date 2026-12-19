@@ -228,6 +228,7 @@ test("guard wants infra tests in pre-submit and a drift check when a releasing r
   fs.writeFileSync(path.join(work, "infra", "Pulumi.yaml"), "name: x\n");
   fs.writeFileSync(path.join(work, ".config", "release.json"), "{}");
   fs.writeFileSync(path.join(work, ".config", "security-review.md"), "- notes\n");
+  fs.writeFileSync(path.join(work, "AGENTS.md"), "# x\n");
   git(work, "add", ".");
   const bare = run();
   assert.equal(bare.status, 1);

@@ -136,6 +136,23 @@ if (release && release.release !== false && !fs.existsSync(".config/security-rev
   report("review-notes", ".config/security-review.md", "missing: the release review needs the product's context");
 }
 
+// Agent notes (baseline item 11): AGENTS.md is the short index any tool reads; CLAUDE.md only imports it, because
+// Claude Code reads AGENTS.md by itself only when no CLAUDE.md sits in the folder or above.
+const AGENT_NOTES_MAX = 150;
+if (release && release.release !== false && !fs.existsSync("AGENTS.md")) {
+  report("agent-notes", "AGENTS.md", "missing: agent notes live in AGENTS.md (an index), CLAUDE.md imports it");
+}
+for (const f of files.filter((f) => /(^|\/)AGENTS\.md$/.test(f))) {
+  const lines = fs.readFileSync(f, "utf8").split(/\r?\n/).length - 1;
+  if (lines > AGENT_NOTES_MAX) {
+    report("agent-notes", f, `${lines} lines, over ${AGENT_NOTES_MAX}: move detail into docs/ and link it`);
+  }
+  const claude = f.replace(/AGENTS\.md$/, "CLAUDE.md");
+  if (fs.existsSync(claude) && fs.readFileSync(claude, "utf8").trim() !== "@AGENTS.md") {
+    report("agent-notes", claude, "should hold only @AGENTS.md, so every tool reads the same notes");
+  }
+}
+
 // The pre-submit task's text (the name the release tasks run): its [tasks.pre-submit] table in mise.toml or its file
 // task, plus any `node <script>.js` it calls.
 function preSubmitText() {

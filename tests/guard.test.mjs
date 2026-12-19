@@ -181,6 +181,16 @@ test("dependabot: monthly, with a security group per ecosystem", () => {
   assert.match(guard(repo({ ".github/dependabot.yml": inline })).out, /interval weekly: use monthly/);
 });
 
+test("agent-notes: AGENTS.md is a short index and CLAUDE.md only imports it", () => {
+  const base = { ".config/release.json": "{}", ".config/security-review.md": "x\n" };
+  const good = { ...base, "AGENTS.md": "# x\n", "CLAUDE.md": "@AGENTS.md\n" };
+  assert.equal(guard(repo(good)).ok, true);
+  assert.match(guard(repo(base)).out, /agent-notes: AGENTS\.md: missing/);
+  const long = guard(repo({ ...good, "AGENTS.md": "x\n".repeat(151), "CLAUDE.md": "# notes\n" })).out;
+  assert.match(long, /agent-notes: AGENTS\.md: 151 lines, over 150/);
+  assert.match(long, /agent-notes: CLAUDE\.md: should hold only @AGENTS\.md/);
+});
+
 const INFRA = { "infra/Pulumi.yaml": "name: x\nruntime: nodejs\n", "infra/stack.test.ts": "" };
 
 test("infra-tests finds the infra task in a pre-submit file task", () => {
@@ -299,6 +309,7 @@ test("rules-test wants a rulesTest that pre-submit runs, for any rules file", ()
     "firestore.rules": rules,
     ".config/release.json": release,
     ".config/security-review.md": "x\n",
+    "AGENTS.md": "# x\n",
     "mise.toml": GATE_TOML('env = { GATE = "1" }\nrun = "mise run check ::: test:rules"'),
   }));
   assert.equal(wired.ok, true, wired.out);

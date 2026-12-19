@@ -110,11 +110,12 @@ includes = [
       then up of that plan; a plan that deletes or replaces stops unless started with `allow-replace`.
     - GitHub holds no secrets, only `vars` with the same names everywhere: `GCP_PROJECT_ID`,
       `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `POSTHOG_KEY`, `POSTHOG_HOST`.
-11. **Agent rules by area.** When the agent notes pass about 200 lines (Claude Code's target for a `CLAUDE.md`;
-    longer files cost context and adherence, [memory docs](https://code.claude.com/docs/en/memory)), split rules by
-    area into `.claude/rules/<area>.md` (infra, security, server, mobile...) and keep the top file a short index.
-    Give each rule file a `paths` field so it loads only when the task touches those files; without one it loads
-    every session.
+11. **Short agent notes in AGENTS.md.** `AGENTS.md` at the root is the one set of agent notes, read by any coding
+    tool; `CLAUDE.md` holds only `@AGENTS.md` (Claude Code reads `AGENTS.md` by itself only when no `CLAUDE.md`
+    sits in the folder or a parent; [memory docs](https://code.claude.com/docs/en/memory)). `AGENTS.md` is an
+    index of about 100 lines, at most 150: what the repo is, the everyday commands, the rules every session must
+    follow, and links into `docs/` for the rest. Plain links load nothing until read; `@` imports load at once.
+    State no values that go stale; point to the file that holds them. Nested folders follow the same shape.
 12. **The gate.** `pre-submit` runs every test tier the repository has and sets `GATE=1` (`env = { GATE = "1" }`,
     steps in `run`: `mise run a ::: b` keeps them parallel; a task's env does not reach its `depends`). Tests read
     `GATE`, never `CI`, which nothing sets on a laptop or in a cloud session. Under `GATE=1`: Playwright retries once
