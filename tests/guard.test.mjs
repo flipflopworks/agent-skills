@@ -314,3 +314,49 @@ test("rules-test wants a rulesTest that pre-submit runs, for any rules file", ()
   }));
   assert.equal(wired.ok, true, wired.out);
 });
+
+test("secret-argv flags credentials in command arguments, not on stdin or by name", () => {
+  const ok = {
+    "scripts/api.sh": "#!/bin/bash\n" +
+      "curl -H @<(printf 'Authorization: Bearer %s' \"$TOKEN\") \"$URL\"\n" +
+      "printf 'Authorization: Bearer %s\\n' \"$TOKEN\" | curl -H @- \"$URL\"\n" +
+      "echo \"Authorization: token $TOKEN\" | curl -H @- \"$URL\"\n" +
+      "# curl -H \"Authorization: Bearer $TOKEN\"\n" +
+      "gcloud run deploy app --secret=$name\n",
+    "mise.toml": '[tasks.up]\nrun = "deploy --region=$REGION"\n',
+  };
+  assert.equal(guard(repo(ok)).ok, true);
+  const r = guard(repo({
+    "scripts/api.sh": "#!/bin/bash\ncurl -H \"Authorization: Bearer $TOKEN\" \"$URL\"\n" +
+      "curl --header \"Authorization:Bearer $(key)\" \"$URL\"\n",
+    "mise-tasks/publish": "#!/usr/bin/env bash\nnpm publish --token=\"$NPM_TOKEN\"\n",
+    "tasks/notes": "#!/usr/bin/env python3\nprint('--password $X')\n",
+    "mise.toml": '[tasks.login]\nrun = "tool login --api-key ${API_KEY}"\n',
+    ".github/workflows/build.yml": "jobs:\n  b:\n    steps:\n" +
+      "      - run: curl -H 'Authorization: Basic ${{ vars.AUTH }}' https://example.com\n",
+  }));
+  assert.equal(r.ok, false);
+  for (const at of ["scripts/api.sh:2", "scripts/api.sh:3", "mise-tasks/publish:2", "mise.toml:2",
+    ".github/workflows/build.yml:4"]) {
+    assert.match(r.out, new RegExp(`secret-argv: ${at.replace(/\./g, "\\.")}: a credential .*-H @<\\(printf`));
+  }
+  assert.doesNotMatch(r.out, /tasks\/notes/);
+});
+
+const TAGGED = (check) =>
+  "name: tiles\non:\n  workflow_dispatch:\n  push:\n    tags: [\"v*\"]\njobs:\n  release:\n" +
+  "    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n" +
+  (check ? "      - run: git merge-base --is-ancestor \"$GITHUB_SHA\" origin/release\n" : "") +
+  "      - uses: google-github-actions/auth@v3\n";
+
+test("tag-release wants a tag workflow to check its commit is on release", () => {
+  assert.equal(guard(repo({ ".github/workflows/tiles.yml": TAGGED(true) })).ok, true);
+  const r = guard(repo({ ".github/workflows/tiles.yml": TAGGED(false) }));
+  assert.equal(r.ok, false);
+  assert.match(r.out, /tag-release: \.github\/workflows\/tiles\.yml: .*a tag can point at unreviewed code/);
+  const inline = TAGGED(false).replace("  push:\n    tags: [\"v*\"]\n", "  push: { tags: [\"v*\"] }\n");
+  assert.match(guard(repo({ ".github/workflows/tiles.yml": inline })).out, /tag-release:/);
+  const branches = TAGGED(false).replace("tags:", "branches:").replace("  workflow_dispatch:\n", "  pull_request:\n" +
+    "    tags: x\n");
+  assert.equal(guard(repo({ ".github/workflows/tiles.yml": branches })).ok, true);
+});

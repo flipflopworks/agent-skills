@@ -313,6 +313,68 @@ for (const f of files.filter((f) => /^\.github\/dependabot\.ya?ml$/.test(f))) {
   if (security < ecosystems) report("dependabot", f, `${ecosystems - security} ecosystem(s) without a security group`);
 }
 
+// Secrets off command lines (baseline item 13): any local process can read another's arguments (ps, /proc/<pid>/
+// cmdline), so a credential goes in on stdin or a file. Read: shell scripts, sh/bash file tasks, mise configs and
+// workflows. A value is a shell expansion ($VAR, ${VAR}, $(cmd)) or a GitHub expression (${{ ... }}); echo and printf
+// are shell builtins, so a value they print into a pipe never reaches an argv.
+const SHELL_TASK_DIR = /(^|\/)(\.?mise-tasks|tasks)\//;
+const SHELL_SHEBANG = /^#!.*\b(ba)?sh\b/;
+const SECRET_ARGV = [
+  /Authorization:\s*(Bearer|Basic|token)\s+["']?\$/i,
+  /--(password|token|api-key|access-token)(=|\s+)["']?\$/,
+];
+const BUILTIN_PRINT = /^\s*(echo|printf)\b/;
+
+function argvScanned(f) {
+  if (/\.sh$/.test(f) || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)) return true;
+  if (/(^|\/)(\.config\/)?mise(\.[\w-]+)?\.toml$/.test(f)) return true;
+  if (!SHELL_TASK_DIR.test(f) || path.extname(f)) return false;
+  return SHELL_SHEBANG.test(fs.readFileSync(f, "utf8").split("\n", 1)[0]);
+}
+
+for (const f of files.filter((f) => !f.includes("node_modules/") && argvScanned(f))) {
+  fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+    if (/^\s*#/.test(line)) return;
+    for (const re of SECRET_ARGV) {
+      const m = line.match(re);
+      if (!m) continue;
+      const command = line.slice(0, m.index).split(/[|;&]|\$\(|<\(/).at(-1);
+      if (BUILTIN_PRINT.test(command)) continue;
+      report("secret-argv", `${f}:${i + 1}`, "a credential in a command's arguments, readable by any local process: " +
+        "pass it on stdin or a file, e.g. curl -H @<(printf 'Authorization: Bearer %s' \"$TOKEN\") or -H @- with " +
+        "the header piped in");
+      break;
+    }
+  });
+}
+
+// Tag releases (baseline item 10): anyone who can push a tag can point it at a commit no one reviewed, so a workflow
+// that pushed tags trigger proves the commit is on release before it touches a credential.
+function triggeredByTags(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*#/.test(l));
+  const indent = (l) => l.match(/^ */)[0].length;
+  const start = lines.findIndex((l) => /^["']?on["']?:\s*$/.test(l));
+  if (start < 0) return /^["']?on["']?:.*\bpush\b[^\n]*\btags\b/m.test(text);
+  let push = -1;
+  for (const l of lines.slice(start + 1)) {
+    if (indent(l) === 0) break;
+    if (push >= 0 && indent(l) <= push) push = -1;
+    if (/^\s+push:/.test(l)) {
+      if (/\btags\s*:/.test(l)) return true;
+      push = indent(l);
+    } else if (push >= 0 && /^\s+tags:/.test(l)) return true;
+  }
+  return false;
+}
+
+for (const f of files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
+  const text = fs.readFileSync(f, "utf8");
+  if (triggeredByTags(text) && !/merge-base\s+--is-ancestor\b[^\n]*\borigin\/release\b/.test(text)) {
+    report("tag-release", f, "runs on pushed tags without checking the tag's commit is on release: a tag can point " +
+      "at unreviewed code, so run git merge-base --is-ancestor \"$GITHUB_SHA\" origin/release before any credential");
+  }
+}
+
 if (problems.length) {
   console.error(problems.join("\n"));
   console.error(`\nguard: ${problems.length} problem(s). Fix them, or list a deliberate exception in`);
