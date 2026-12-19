@@ -108,6 +108,9 @@ includes = [
     - `infra.yml`, named `infra`: the escape hatch for when the laptop is away. `workflow_dispatch` only, run by the
       owner on `release`, one job in the `infra` environment: plugins installed before any credential, preview,
       then up of that plan; a plan that deletes or replaces stops unless started with `allow-replace`.
+    - A workflow started by a pushed tag first checks that the tag's commit is on `release` (`git merge-base
+      --is-ancestor "$GITHUB_SHA" origin/release`), before any credential: anyone who can push a tag could
+      otherwise publish unreviewed code.
     - GitHub holds no secrets, only `vars` with the same names everywhere: `GCP_PROJECT_ID`,
       `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `POSTHOG_KEY`, `POSTHOG_HOST`.
 11. **Short agent notes in AGENTS.md.** `AGENTS.md` at the root is the one set of agent notes, read by any coding
@@ -128,10 +131,13 @@ includes = [
     lives in GCP Secret Manager in the product's project: none in the repo (not even encrypted), in GitHub Actions
     `secrets`, in Pulumi config (`secure:`) or in an agent environment. Pulumi declares the secret, and either a
     placeholder version whose later changes it ignores, or no version at all, with values added by hand
-    (`gcloud secrets versions add`) so they never enter Pulumi state; code and functions read it at runtime. CI
+    (`gcloud secrets versions add`) so they never enter Pulumi state; code and functions read it at runtime. A
+    secret or token never goes in a command's arguments, which any local process can read: pass it on stdin or in a
+    file (`curl -H @<(printf 'Authorization: Bearer %s' "$TOKEN")`). CI
     reaches Google with Workload Identity Federation, never a key file. Public identifiers (PostHog project key,
-    Firebase web config) go in GitHub `vars`. Pulumi state sits in the product's own GCS bucket with a Cloud KMS secrets provider
-    (`backend.url: gs://...`, `secretsprovider: gcpkms://...`), not Pulumi Cloud: no Pulumi token anywhere.
+    Firebase web config) go in GitHub `vars`. Pulumi state sits in the product's own GCS bucket with a Cloud KMS
+    secrets provider (`backend.url: gs://...`, `secretsprovider: gcpkms://...`), not Pulumi Cloud: no Pulumi token
+    anywhere.
     Runbook: metarepo `docs/infra-state.md`.
 14. **A folder and a protected project per product.** The product's infra program declares its own Google Cloud
     folder (`deletionProtection: true`) and creates or imports its projects in it (`folderId`, `deletionPolicy:
@@ -142,6 +148,12 @@ includes = [
 15. **Quiet Dependabot.** Version updates `monthly`, grouped (minor and patch together, or by family), with a
     `cooldown` of a day; a `security` group with `applies-to: security-updates` and `patterns: ["*"]` in every
     ecosystem, so security fixes arrive as one pull request. Each run costs Actions minutes.
+16. **Health checked from outside.** Every public endpoint of a product (site, API health route) has an uptime
+    check from several regions with an alert to the owner, declared in infra (the shared infra may hold them for
+    all products). Tests prove a release works; only an outside check notices when it stops working later.
+17. **Known cost.** The billing account exports detailed usage cost to BigQuery and has a budget alert, so cost
+    per project and service can be reviewed monthly and a runaway job is noticed in days, not at the invoice.
+    The export is turned on in the console (no API); its dataset lives in the shared infra.
 
 ## Auditing a repository
 
