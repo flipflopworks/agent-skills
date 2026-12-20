@@ -3,8 +3,14 @@ name: gcloud
 description: >-
   Work with the Google Cloud CLI (gcloud) safely from a repository: the right account and project per repo,
   identity checks before any write, read-only commands first, ADC versus user credentials, impersonation, and
-  what fails in headless or cloud agent sessions. Use before running any gcloud, gsutil or bq command, or when
-  a Google Cloud call fails with an auth, permission or wrong-project error.
+  what fails in headless or cloud agent sessions, and how to log in through the Chrome profile of the right
+  account. Use before running any gcloud, gsutil or bq command. Use it ALWAYS before any `gcloud auth login` or
+  `gcloud auth application-default login`, and whenever a Google login is needed: the user says "auth", "log in"
+  or "sign in" about gcloud, Google Cloud or a Google account, or output from gcloud, Pulumi, Terraform,
+  Firebase or a Google client library shows `invalid_grant`, `invalid_rapt`, "reauth related error",
+  "Reauthentication failed", "credentials are no longer valid", "Could not find default credentials" or
+  "You do not currently have an active account selected". Also when a call fails with a permission or
+  wrong-project error.
 ---
 
 # gcloud per repository
@@ -13,6 +19,23 @@ gcloud keeps one global active configuration (account, project, region) under `~
 every shell, every agent session and every repository on the machine. Changing it for one repository silently
 retargets all the others. Pin the account and project per repository instead, and check who you are before
 changing anything.
+
+## When a login is needed
+
+Run the login yourself; do not ask the user to type it. It opens a browser page where the user signs in and
+approves, which only the user can do. Open it in the Chrome profile of the right account, CLI and ADC together:
+
+```sh
+account=<account-email>                    # the repository's pinned account, never a guess
+BROWSER="$(mktemp -d)/chrome-profile" && install -m 755 <this skill>/scripts/chrome-profile "$BROWSER"
+BROWSER="$BROWSER" CLOUDSDK_CORE_ACCOUNT="$account" gcloud auth login "$account" --update-adc --brief
+```
+
+- Run it in the background and tell the user which Chrome profile to approve it in; it ends when they do.
+- Check first with `gcloud auth print-access-token --account="$account" >/dev/null`; log in only if it fails.
+- `invalid_rapt` means a Workspace session-length policy expired the login, typically after a day: same fix.
+- A subagent that hits one of these errors stops and reports it; the parent session runs the login.
+- Details and failure modes: [Open the login in the right Chrome profile](#open-the-login-in-the-right-chrome-profile).
 
 ## Pin account and project per repository
 
@@ -132,7 +155,7 @@ gcloud auth login "$CLOUDSDK_CORE_ACCOUNT" --update-adc
 | Error | Likely cause |
 |---|---|
 | `You do not currently have an active account selected` | No CLI login for this account: `gcloud auth login <account>` |
-| `Reauthentication failed` / `invalid_grant` | Expired session: log in again (human, with a browser) |
+| `Reauthentication failed`, `invalid_grant`, `invalid_rapt` | Expired session: [log in](#when-a-login-is-needed) |
 | `PERMISSION_DENIED` on a project you expect to own | Wrong account or project: check `gcloud config list` |
 | Client library uses another account than gcloud | ADC differs: `gcloud auth application-default login` |
 | `API ... has not been used in project` | Enable it through the IaC, or `gcloud services enable` with consent |
