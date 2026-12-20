@@ -31,6 +31,8 @@ BROWSER="$(mktemp -d)/chrome-profile" && install -m 755 <this skill>/scripts/chr
 BROWSER="$BROWSER" CLOUDSDK_CORE_ACCOUNT="$account" gcloud auth login "$account" --update-adc --brief
 ```
 
+- In a cloud or headless session (no browser) it cannot complete: do not try. Stop and tell the user that this
+  step needs a login on their own machine, or a session there.
 - Run it in the background and tell the user which Chrome profile to approve it in; it ends when they do.
 - Check first with `gcloud auth print-access-token --account="$account" >/dev/null`; log in only if it fails.
 - `invalid_rapt` means a Workspace session-length policy expired the login, typically after a day: same fix.
